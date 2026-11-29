@@ -2066,7 +2066,25 @@
       "description": "Export current settings to a backup file",
       "button": "Backup",
       "exported": "Backup saved",
-      "failed": "Backup failed"
+      "failed": "Backup failed",
+      "dialogTitle": "Export Configuration Backup",
+      "dialogDesc": "Choose what to include in this backup for migration or local recovery",
+      "confirmExport": "Choose Save Location",
+      "securityNote": "MCP access key, encrypted credentials, account sessions, and search history are never exported",
+      "options": {
+        "portable": {
+          "label": "Portable mode (Recommended)",
+          "description": "Excludes local scan directories, download/cache paths, audio output device, and window positions for cross-device migration"
+        },
+        "theme": {
+          "label": "Include theme and appearance",
+          "description": "Includes color mode, accent source, custom color, and global tint preferences"
+        },
+        "uiPrefs": {
+          "label": "Include playback and UI preferences",
+          "description": "Includes repeat mode, shuffle mode, default search platform, and song list sort preferences"
+        }
+      }
     },
     "restore": {
       "label": "Restore Settings",
@@ -2074,8 +2092,36 @@
       "button": "Restore",
       "confirmTitle": "Restore settings and relaunch?",
       "confirmDesc": "Your current settings will be overwritten by the backup file, and the app will relaunch immediately to apply them. Local library, playlists and playback history are not affected.",
-      "invalid": "Invalid backup file",
-      "failed": "Restore failed"
+      "confirmApply": "Restore and Relaunch",
+      "invalid": "Invalid or unsupported backup file",
+      "failed": "Restore failed",
+      "preview": {
+        "subtitle": "Review the backup summary below. Matching settings will be overwritten and the app will relaunch immediately",
+        "fileName": "Backup file",
+        "mode": "Backup mode",
+        "modePortable": "Portable",
+        "modeFull": "Full (same machine)",
+        "schemaVersion": "Schema version",
+        "appVersion": "Exported app version",
+        "exportedAt": "Exported at",
+        "unknownTime": "Unknown",
+        "sectionsTitle": "Sections to restore",
+        "portableKeepNote": "Your local MCP access key, local paths, audio output device, window positions, library, playlists, and account sessions will be preserved",
+        "fullKeepNote": "Your local MCP access key, library, playlists, and account sessions will be preserved while all other settings are overwritten",
+        "warningsTitle": "{count} incompatible or sensitive fields will be skipped"
+      },
+      "sections": {
+        "main": "Core & System Settings",
+        "settings": "General & Lyric Settings",
+        "theme": "Theme & Appearance",
+        "status": "Playback & UI Preferences"
+      },
+      "warningCodes": {
+        "unknown_key": "Ignored unknown field",
+        "invalid_value": "Ignored invalid value",
+        "redacted_secret": "Ignored secret field (local value kept)",
+        "excluded_section": "Ignored disallowed section"
+      }
     },
     "resetSettings": {
       "label": "Reset Settings",

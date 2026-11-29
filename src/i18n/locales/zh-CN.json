@@ -2066,7 +2066,25 @@
       "description": "将当前的设置项导出为备份文件",
       "button": "备份",
       "exported": "备份已保存",
-      "failed": "备份失败"
+      "failed": "备份失败",
+      "dialogTitle": "导出配置备份",
+      "dialogDesc": "选择本次导出的内容范围，导出的文件可用于跨设备迁移或本地恢复",
+      "confirmExport": "选择保存位置",
+      "securityNote": "MCP 访问密钥、第三方服务加密凭据、账号登录态与搜索历史始终不会被导出",
+      "options": {
+        "portable": {
+          "label": "便携模式（推荐）",
+          "description": "排除本机扫描目录、下载与缓存路径、音频输出设备及窗口位置，适合迁移到其他设备"
+        },
+        "theme": {
+          "label": "包含主题与配色",
+          "description": "包含深浅色模式、配色来源、自定义主色与全局着色等外观偏好"
+        },
+        "uiPrefs": {
+          "label": "包含播放与界面偏好",
+          "description": "包含循环模式、随机模式、默认搜索平台与歌曲列表排序偏好"
+        }
+      }
     },
     "restore": {
       "label": "恢复设置",
@@ -2074,8 +2092,36 @@
       "button": "恢复",
       "confirmTitle": "恢复设置并重启？",
       "confirmDesc": "将用备份文件覆盖当前的设置项，应用会立即重启以让全部设置生效；本地音乐库、歌单与播放历史不受影响",
-      "invalid": "备份文件无效",
-      "failed": "恢复失败"
+      "confirmApply": "确认恢复并重启",
+      "invalid": "备份文件无效或不受支持",
+      "failed": "恢复失败",
+      "preview": {
+        "subtitle": "请核对以下备份摘要，确认后将覆盖对应设置并立即重启应用",
+        "fileName": "备份文件",
+        "mode": "备份模式",
+        "modePortable": "便携备份",
+        "modeFull": "同机完整备份",
+        "schemaVersion": "格式版本",
+        "appVersion": "导出软件版本",
+        "exportedAt": "导出时间",
+        "unknownTime": "未知",
+        "sectionsTitle": "将恢复以下配置区块",
+        "portableKeepNote": "本机 MCP 访问密钥、本地路径、音频输出设备、窗口位置、音乐库、歌单与账号状态将保持不变",
+        "fullKeepNote": "本机 MCP 访问密钥、音乐库、歌单与账号状态将保持不变，其余配置将按备份内容覆盖",
+        "warningsTitle": "已自动跳过 {count} 项不兼容或敏感字段"
+      },
+      "sections": {
+        "main": "系统与核心配置",
+        "settings": "通用与歌词设置",
+        "theme": "主题与外观",
+        "status": "播放与界面偏好"
+      },
+      "warningCodes": {
+        "unknown_key": "已忽略未知字段",
+        "invalid_value": "已忽略无效值",
+        "redacted_secret": "已忽略敏感密钥（保留本机值）",
+        "excluded_section": "已忽略禁止导入的分区"
+      }
     },
     "resetSettings": {
       "label": "重置设置",

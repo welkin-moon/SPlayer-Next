@@ -1,4 +1,5 @@
 import fs from "node:fs/promises";
+import path from "node:path";
 import { dialog, ipcMain } from "electron";
 import { store } from "@main/store";
 import type { ConfigPath } from "@main/store/types";
@@ -37,6 +38,15 @@ import { setOrpheusProtocolRegistered } from "@main/services/orpheus";
 import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
 import { UPDATE_CHANNELS } from "@shared/types/settings";
+import {
+  createConfigBackup,
+  isPlainRecord,
+  parseConfigBackup,
+  type ConfigExportRequest,
+  type ConfigExportResult,
+  type ConfigImportResult,
+  type ConfigReplaceOptions,
+} from "@shared/config/backup";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
 
 /**
@@ -170,20 +180,21 @@ export const registerConfigIpc = (): void => {
   });
 
   /** 替换整盘配置 */
-  ipcMain.handle("config:replaceAll", (_event, payload: unknown) => {
-    if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法替换配置");
-    store.replaceAll(payload);
-    syncUpdateChannel();
-    refreshPowerBlocker();
-  });
+  ipcMain.handle(
+    "config:replaceAll",
+    (_event, payload: unknown, options?: ConfigReplaceOptions) => {
+      if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法替换配置");
+      if (!isPlainRecord(payload)) throw new Error("无效的配置数据");
+      store.replaceAll(payload, options);
+      syncUpdateChannel();
+      refreshPowerBlocker();
+    },
+  );
 
   /** 备份 */
   ipcMain.handle(
     "config:exportToFile",
-    async (
-      _event,
-      payload: unknown,
-    ): Promise<{ ok: boolean; reason?: "canceled" | "writeFailed" }> => {
+    async (_event, request: ConfigExportRequest): Promise<ConfigExportResult> => {
       const stamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
       const result = await dialog.showSaveDialog({
         title: "导出设置备份",
@@ -191,6 +202,14 @@ export const registerConfigIpc = (): void => {
         filters: [{ name: "JSON", extensions: ["json"] }],
       });
       if (result.canceled || !result.filePath) return { ok: false, reason: "canceled" };
+      const payload = createConfigBackup({
+        main: store.store,
+        renderer: request?.renderer,
+        appVersion: request?.appVersion || "unknown",
+        portable: request?.options?.portable ?? true,
+        includeTheme: request?.options?.includeTheme ?? true,
+        includeUiPrefs: request?.options?.includeUiPrefs ?? true,
+      });
       try {
         await fs.writeFile(result.filePath, JSON.stringify(payload, null, 2), "utf-8");
         systemLog.info(`[config] settings exported to ${result.filePath}`);
@@ -202,32 +221,43 @@ export const registerConfigIpc = (): void => {
     },
   );
 
-  /** 恢复 */
-  ipcMain.handle(
-    "config:importFromFile",
-    async (): Promise<
-      { ok: true; data: unknown } | { ok: false; reason: "canceled" | "readFailed" | "parseFailed" }
-    > => {
-      const result = await dialog.showOpenDialog({
-        title: "选择设置备份文件",
-        filters: [{ name: "JSON", extensions: ["json"] }],
-        properties: ["openFile"],
-      });
-      if (result.canceled || result.filePaths.length === 0) {
-        return { ok: false, reason: "canceled" };
-      }
-      try {
-        const text = await fs.readFile(result.filePaths[0], "utf-8");
-        try {
-          return { ok: true, data: JSON.parse(text) };
-        } catch (err) {
-          systemLog.error("[config] importFromFile parse failed", err);
-          return { ok: false, reason: "parseFailed" };
-        }
-      } catch (err) {
-        systemLog.error("[config] importFromFile read failed", err);
-        return { ok: false, reason: "readFailed" };
-      }
-    },
-  );
+  /** 恢复前的读取与校验预览 */
+  ipcMain.handle("config:importFromFile", async (): Promise<ConfigImportResult> => {
+    const result = await dialog.showOpenDialog({
+      title: "选择设置备份文件",
+      filters: [{ name: "JSON", extensions: ["json"] }],
+      properties: ["openFile"],
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return { ok: false, reason: "canceled" };
+    }
+    const filePath = result.filePaths[0];
+    let text: string;
+    try {
+      text = await fs.readFile(filePath, "utf-8");
+    } catch (err) {
+      systemLog.error("[config] importFromFile read failed", err);
+      return { ok: false, reason: "readFailed" };
+    }
+    let raw: unknown;
+    try {
+      raw = JSON.parse(text);
+    } catch (err) {
+      systemLog.error("[config] importFromFile parse failed", err);
+      return { ok: false, reason: "parseFailed" };
+    }
+    const parsed = parseConfigBackup(raw);
+    if (!parsed.ok) {
+      systemLog.warn(`[config] importFromFile invalid payload: ${parsed.error}`);
+      return { ok: false, reason: "invalidPayload" };
+    }
+    return {
+      ok: true,
+      data: parsed.data,
+      preview: {
+        ...parsed.preview,
+        fileName: path.basename(filePath),
+      },
+    };
+  });
 };
