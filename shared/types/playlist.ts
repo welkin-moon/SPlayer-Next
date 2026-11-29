@@ -56,4 +56,6 @@ export interface PlaylistApi {
   removeTracks: (id: string, trackIds: string[]) => Promise<number>;
   importLegacy: (records: LegacyPlaylistRecord[]) => Promise<void>;
   clear: () => Promise<void>;
+  /** 订阅主进程本地歌单变更通知 */
+  onChanged: (callback: () => void) => () => void;
 }

@@ -1,152 +1,12 @@
 import fs from "node:fs/promises";
 import { dialog, ipcMain } from "electron";
 import { store } from "@main/store";
+import { setConfigValue } from "@main/store/applyChange";
 import type { ConfigPath } from "@main/store/types";
 import { systemLog } from "@main/utils/logger";
-import {
-  enable as enableMedia,
-  disable as disableMedia,
-  reloadDiscordConfig,
-} from "@main/services/media";
-import { reloadConfig as reloadLastfmConfig } from "@main/services/lastfm";
-import {
-  setNormalizationEnabled,
-  setEqualizerEnabled,
-  setEqualizerBands,
-  setPreampGain,
-  setExclusiveMode,
-  syncEngineProxy,
-} from "@main/services/engine";
-import { applyGlobalFetchProxy, applySessionsProxy } from "@main/utils/proxy";
-import {
-  setTaskbarProgress,
-  applyMainWindowZoom,
-  applyDesktopLyricLock,
-  applyDesktopLyricAlwaysOnTop,
-  applyDynamicIslandAlwaysOnTop,
-  applyDynamicIslandSnapCentered,
-  applyDynamicIslandNotchFusion,
-  applyDynamicIslandNonOcclusive,
-  applyTaskbarLyricLayout,
-} from "@main/window";
-import { broadcast } from "@main/utils/broadcast";
-import { isWin } from "@main/utils/config";
-import { startServer, stopServer } from "@main/server";
-import { startMcpServer, stopMcpServer } from "@main/services/mcp/http";
-import { setOrpheusProtocolRegistered } from "@main/services/orpheus";
-import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
 import { UPDATE_CHANNELS } from "@shared/types/settings";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
-
-/**
- * 应用配置写入后的副作用
- * @param keyPath - 配置路径
- * @param value - 新值
- */
-const applyConfigChange = (keyPath: string, value: unknown): void => {
-  switch (keyPath) {
-    case "player.keepScreenAwake":
-      refreshPowerBlocker();
-      break;
-    case "update.channel":
-      syncUpdateChannel();
-      break;
-    case "media.systemMediaControls":
-      value ? enableMedia() : disableMedia();
-      break;
-    case "media.discord.enabled":
-    case "media.discord.showWhenPaused":
-    case "media.discord.displayMode":
-      reloadDiscordConfig();
-      break;
-    case "lastfm.enabled":
-    case "lastfm.scrobble":
-    case "lastfm.nowPlaying":
-    case "lastfm.loveSync":
-      reloadLastfmConfig();
-      break;
-    case "player.loudnessNormalization":
-      setNormalizationEnabled(value as boolean);
-      break;
-    case "player.equalizer.enabled":
-      setEqualizerEnabled(value as boolean);
-      break;
-    case "player.equalizer.bands":
-      setEqualizerBands(value as number[]);
-      break;
-    case "player.equalizer.preamp":
-      setPreampGain(value as number);
-      break;
-    case "player.audioOutputMode":
-      // 独占模式仅 Windows 引擎支持；切模式后重建输出立即生效
-      if (isWin) {
-        setExclusiveMode(value === "exclusive");
-      }
-      break;
-    case "system.taskbarProgress":
-      if (!value) setTaskbarProgress(-1);
-      break;
-    case "system.taskbarThumbnailCover":
-      setTaskbarThumbnailEnabled(value as boolean);
-      break;
-    case "system.registerOrpheusProtocol":
-      setOrpheusProtocolRegistered(value as boolean);
-      break;
-    case "externalApi.enabled":
-      void (value ? startServer() : stopServer());
-      break;
-    case "mcp.enabled":
-      void (value ? startMcpServer() : stopMcpServer());
-      break;
-    case "system.uiZoom":
-      applyMainWindowZoom();
-      break;
-    case "desktopLyric.locked":
-      applyDesktopLyricLock(value as boolean);
-      break;
-    case "desktopLyric.alwaysOnTop":
-      applyDesktopLyricAlwaysOnTop(value as boolean);
-      break;
-    case "dynamicIsland.alwaysOnTop":
-      applyDynamicIslandAlwaysOnTop(value as boolean);
-      break;
-    case "dynamicIsland.snapCentered":
-      applyDynamicIslandSnapCentered(value as boolean);
-      break;
-    case "dynamicIsland.notchFusion":
-      applyDynamicIslandNotchFusion(value as boolean);
-      break;
-    case "dynamicIsland.nonOcclusive":
-      applyDynamicIslandNonOcclusive(value as boolean);
-      break;
-    case "taskbarLyric.position":
-    case "taskbarLyric.autoMaxWidth":
-    case "taskbarLyric.autoAdjustOccupiedSpace":
-    case "taskbarLyric.maxWidth":
-    case "taskbarLyric.leftMargin":
-    case "taskbarLyric.rightMargin":
-      if (isWin) applyTaskbarLyricLayout();
-      break;
-  }
-  if (keyPath.startsWith("system.networkProxy")) {
-    syncEngineProxy();
-    applyGlobalFetchProxy().catch((err) => systemLog.warn("[proxy] apply fetch proxy failed", err));
-    applySessionsProxy().catch((err) => systemLog.warn("[proxy] apply sessions proxy failed", err));
-  }
-  // 桌面歌词配置变更广播到所有窗口
-  if (keyPath.startsWith("desktopLyric.")) {
-    broadcast("desktopLyric:configChange", store.get("desktopLyric"));
-  }
-  // 灵动岛配置变更广播到所有窗口
-  if (keyPath.startsWith("dynamicIsland.")) {
-    broadcast("dynamicIsland:configChange", store.get("dynamicIsland"));
-  }
-  // 任务栏歌词配置变更广播到所有窗口（仅 Windows）
-  if (isWin && keyPath.startsWith("taskbarLyric.")) {
-    broadcast("taskbarLyric:configChange", store.get("taskbarLyric"));
-  }
-};
 
 /** 注册配置相关 IPC */
 export const registerConfigIpc = (): void => {
@@ -158,8 +18,7 @@ export const registerConfigIpc = (): void => {
     if (keyPath === "update.channel" && !UPDATE_CHANNELS.some((channel) => channel === value)) {
       throw new Error(`无效的更新通道: ${String(value)}`);
     }
-    store.set(keyPath, value);
-    applyConfigChange(keyPath, value);
+    setConfigValue(keyPath, value);
   });
   ipcMain.handle("config:getAll", () => store.store);
   ipcMain.handle("config:reset", () => {

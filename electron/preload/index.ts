@@ -1,5 +1,5 @@
 import os from "os";
-import type { PlaybackQueueSnapshot } from "@shared/types/music";
+import type { PlaybackQueueSnapshot, RendererPlaybackSettings } from "@shared/types/music";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { electronAPI } from "@electron-toolkit/preload";
 import type { ExternalApiStatus, McpStatus, TaskbarLyricSettings } from "@shared/types/settings";
@@ -106,6 +106,8 @@ const api = {
     importFromFile: (): Promise<
       { ok: true; data: unknown } | { ok: false; reason: "canceled" | "readFailed" | "parseFailed" }
     > => ipcRenderer.invoke("config:importFromFile"),
+    onChanged: (callback: (payload: { keyPath: string; value: unknown }) => void) =>
+      subscribe<{ keyPath: string; value: unknown }>("config:changed", callback),
   },
   player: {
     /**
@@ -244,6 +246,13 @@ const api = {
      */
     respondQueue: (requestId: string, snapshot: PlaybackQueueSnapshot) =>
       ipcRenderer.send(`player:queue-response:${requestId}`, snapshot),
+    /**
+     * 回传主窗口的渲染端播放配置快照
+     * @param requestId - 配置查询标识
+     * @param settings - 渲染端播放配置快照
+     */
+    respondRendererSettings: (requestId: string, settings: RendererPlaybackSettings) =>
+      ipcRenderer.send(`player:renderer-settings-response:${requestId}`, settings),
     // 订阅主进程推送的播放事件
     onEvent: (callback: (event: unknown) => void) => subscribe("player:event", callback),
   },
@@ -368,6 +377,7 @@ const api = {
     importLegacy: (records: LegacyPlaylistRecord[]) =>
       ipcRenderer.invoke("playlist:importLegacy", records),
     clear: () => ipcRenderer.invoke("playlist:clear"),
+    onChanged: (callback: () => void) => subscribe<void>("playlist:changed", callback),
   },
   window: {
     ready: (): Promise<void> => ipcRenderer.invoke("window:ready"),

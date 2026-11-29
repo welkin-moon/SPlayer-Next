@@ -526,4 +526,6 @@ export interface ConfigApi {
   importFromFile: () => Promise<
     { ok: true; data: unknown } | { ok: false; reason: "canceled" | "readFailed" | "parseFailed" }
   >;
+  /** 订阅主进程配置变更通知 */
+  onChanged: (callback: (payload: { keyPath: string; value: unknown }) => void) => () => void;
 }

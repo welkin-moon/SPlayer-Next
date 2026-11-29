@@ -137,6 +137,15 @@ export const usePlaylistStore = defineStore("playlist", () => {
     playlists.value = [];
   };
 
+  // 订阅主进程本地歌单变更通知，保持侧边栏与歌单视图实时同步
+  const offChanged = window.api.playlist?.onChanged?.(() => {
+    void load();
+  });
+
+  onScopeDispose(() => {
+    offChanged?.();
+  });
+
   return {
     playlists,
     localPlaylists: playlists,
