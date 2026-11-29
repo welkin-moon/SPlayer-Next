@@ -7,6 +7,7 @@ import { getActiveDeviceId } from "@/core/player";
 import { setDeviceVolume } from "@/services/deviceVolume";
 import { useStatusStore } from "@/stores/status";
 import AutoMixComponents from "@/components/settings/custom/AutoMixComponents.vue";
+import { ONLINE_QUALITY_LEVELS } from "@/utils/quality";
 
 const playerCategory: SettingCategory = {
   id: "player",
@@ -86,13 +87,10 @@ const playerCategory: SettingCategory = {
           key: "songLevel",
           type: "select",
           binding: { store: "settings", path: "player.songLevel" },
-          options: [
-            { value: "lq", labelKey: "settings.songLevel.lq" },
-            { value: "sq", labelKey: "settings.songLevel.sq" },
-            { value: "hq", labelKey: "settings.songLevel.hq" },
-            { value: "lossless", labelKey: "settings.songLevel.lossless" },
-            { value: "hi-res", labelKey: "settings.songLevel.hi-res" },
-          ],
+          options: ONLINE_QUALITY_LEVELS.map((value) => ({
+            value,
+            labelKey: `settings.songLevel.${value}`,
+          })),
           defaultValue: "hq",
         },
         {

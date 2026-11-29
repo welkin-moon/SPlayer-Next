@@ -1,10 +1,92 @@
-import type { AudioQuality } from "@shared/types/player";
+import type { AudioQuality, Track, TrackSource } from "@shared/types/player";
+import type { OnlineQualityLevel, PluginQuality } from "@shared/types/plugin";
+import { formatFileSize } from "@/utils/format";
 
 /** 音质等级 */
-export type QualityLevel = "hi-res" | "lossless" | "hq" | "sq" | "lq";
+export type QualityLevel = OnlineQualityLevel;
+
+/** 单档音质元数据定义 */
+interface QualityTierDefinition {
+  level: QualityLevel;
+  shortLabel: string;
+  fullLabel: string;
+  neteaseLevel: string;
+}
+
+/** 所有在线音质档位的单一定义源（按从低到高排序） */
+const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
+  { level: "lq", shortLabel: "LQ", fullLabel: "Low Quality", neteaseLevel: "standard" },
+  { level: "sq", shortLabel: "SQ", fullLabel: "Standard Quality", neteaseLevel: "higher" },
+  { level: "hq", shortLabel: "HQ", fullLabel: "High Quality", neteaseLevel: "exhigh" },
+  { level: "lossless", shortLabel: "Lossless", fullLabel: "Lossless", neteaseLevel: "lossless" },
+  { level: "hi-res", shortLabel: "Hi-Res", fullLabel: "Hi-Res", neteaseLevel: "hires" },
+  { level: "jyeffect", shortLabel: "Spatial", fullLabel: "HD Surround", neteaseLevel: "jyeffect" },
+  { level: "sky", shortLabel: "Sky", fullLabel: "Immersive Surround", neteaseLevel: "sky" },
+  { level: "vivid", shortLabel: "Vivid", fullLabel: "Vivid", neteaseLevel: "vivid" },
+  { level: "jymaster", shortLabel: "Master", fullLabel: "Master", neteaseLevel: "jymaster" },
+];
+
+/** 在线音质档位（从低到高） */
+export const ONLINE_QUALITY_LEVELS: readonly QualityLevel[] = QUALITY_TIER_DEFINITIONS.map(
+  (item) => item.level,
+);
+
+/** 在线音质档位（从高到低，适用于下载等场景） */
+export const QUALITY_LEVELS_DESC: readonly QualityLevel[] = [...ONLINE_QUALITY_LEVELS].reverse();
+
+/** 插件及非网易云在线平台通用的 5 档音质（从低到高） */
+export const PLUGIN_QUALITY_ORDER: readonly PluginQuality[] = [
+  "lq",
+  "sq",
+  "hq",
+  "lossless",
+  "hi-res",
+];
+
+/** 通用 5 档音质（从高到低） */
+const PLUGIN_QUALITY_ORDER_DESC: readonly PluginQuality[] = [...PLUGIN_QUALITY_ORDER].reverse();
 
 /** 无损编解码器 */
 const LOSSLESS_CODECS = new Set(["flac", "alac", "ape", "wav", "aiff", "wavpack", "tta"]);
+
+/** 无损及高阶母带/环绕音质档位（仅在无解码器信息时兜底） */
+const LOSSLESS_LEVELS = new Set<QualityLevel>([
+  "lossless",
+  "hi-res",
+  "jyeffect",
+  "sky",
+  "jymaster",
+]);
+
+/** 项目音质档位 → 网易云官方 song/url v1 的 level 参数 */
+export const NETEASE_LEVEL = Object.fromEntries(
+  QUALITY_TIER_DEFINITIONS.map((item) => [item.level, item.neteaseLevel]),
+) as Record<QualityLevel, string>;
+
+/** 网易云官方 song/url v1 level 字段 → 项目音质档位 */
+const NETEASE_LEVEL_MAP = new Map<string, QualityLevel>(
+  QUALITY_TIER_DEFINITIONS.map((item) => [item.neteaseLevel, item.level]),
+);
+
+/** 等级短码文案 */
+export const QUALITY_LABELS = Object.fromEntries(
+  QUALITY_TIER_DEFINITIONS.map((item) => [item.level, item.shortLabel]),
+) as Record<QualityLevel, string>;
+
+/** 等级完整文案 */
+const QUALITY_FULL_LABELS = Object.fromEntries(
+  QUALITY_TIER_DEFINITIONS.map((item) => [item.level, item.fullLabel]),
+) as Record<QualityLevel, string>;
+
+/**
+ * 将网易云接口返回的 level 字符串转换为项目音质档位
+ * @param rawLevel - 网易云接口返回的 level 字段
+ * @returns 对应的项目音质档位，未识别时返回 undefined
+ */
+export const mapNeteaseLevelToQuality = (rawLevel: unknown): QualityLevel | undefined => {
+  if (typeof rawLevel !== "string") return undefined;
+  return NETEASE_LEVEL_MAP.get(rawLevel.toLowerCase());
+};
 
 /**
  * 判断编解码器是否为无损格式
@@ -13,30 +95,59 @@ const LOSSLESS_CODECS = new Set(["flac", "alac", "ape", "wav", "aiff", "wavpack"
  */
 export const isLosslessCodec = (codec: string): boolean => LOSSLESS_CODECS.has(codec.toLowerCase());
 
-/** 等级短码文案 */
-export const QUALITY_LABELS: Record<QualityLevel, string> = {
-  "hi-res": "Hi-Res",
-  lossless: "Lossless",
-  hq: "HQ",
-  sq: "SQ",
-  lq: "LQ",
-};
-
-/** 等级完整文案 */
-const QUALITY_FULL_LABELS: Record<QualityLevel, string> = {
-  "hi-res": "Hi-Res",
-  lossless: "Lossless",
-  hq: "High Quality",
-  sq: "Standard Quality",
-  lq: "Low Quality",
+/**
+ * 将在线音质档位映射为通用 5 档音质（适用于插件及非网易云平台）
+ * @param level - 在线音质档位
+ * @returns 兼容的 5 档音质
+ */
+export const toPluginQuality = (level: QualityLevel): PluginQuality => {
+  if (
+    level === "jymaster" ||
+    level === "vivid" ||
+    level === "sky" ||
+    level === "jyeffect" ||
+    level === "hi-res"
+  ) {
+    return "hi-res";
+  }
+  return level;
 };
 
 /**
- * 判断音质等级；信息不全时回落到 LQ
+ * 按音源能力返回可选音质档位列表；非网易云来源不暴露网易云专属高阶档位
+ * @param source - 曲目来源；省略时返回全局完整档位
+ * @param order - 排序方向，默认升序（asc）
+ * @returns 该来源支持的音质档位序列
+ */
+export const getAvailableQualityLevels = (
+  source?: TrackSource,
+  order: "asc" | "desc" = "asc",
+): readonly QualityLevel[] => {
+  const isNeteaseOrGlobal = !source || source === "netease";
+  if (isNeteaseOrGlobal) {
+    return order === "desc" ? QUALITY_LEVELS_DESC : ONLINE_QUALITY_LEVELS;
+  }
+  return order === "desc" ? PLUGIN_QUALITY_ORDER_DESC : PLUGIN_QUALITY_ORDER;
+};
+
+/**
+ * 计算全局音质偏好在指定音源下的生效选中档位
+ * @param level - 全局音质偏好
+ * @param source - 当前曲目来源
+ * @returns 当前来源可选列表中的生效档位
+ */
+export const getEffectiveQualityLevel = (
+  level: QualityLevel,
+  source?: TrackSource,
+): QualityLevel => (!source || source === "netease" ? level : toPluginQuality(level));
+
+/**
+ * 判断音质等级；优先采用已知档位，信息不全时回落到 LQ
  * @param quality - AudioQuality；undefined / 无 codec 时按最低档处理
  * @returns 音质等级
  */
 export const getQualityLevel = (quality: AudioQuality | undefined): QualityLevel => {
+  if (quality?.level) return quality.level;
   if (!quality || !quality.codec || quality.codec === "unknown") return "lq";
   const isLossless = isLosslessCodec(quality.codec);
   if (isLossless) {
@@ -52,7 +163,7 @@ export const getQualityLevel = (quality: AudioQuality | undefined): QualityLevel
 /**
  * 取音质等级短码文案
  * @param quality - 音质信息；缺少信息时使用默认 LQ
- * @returns 短码文案（LQ / SQ / HQ / Lossless / Hi-Res）
+ * @returns 短码文案（LQ / SQ / HQ / Lossless / Hi-Res / Spatial / Sky / Vivid / Master）
  */
 export const getQualityLabel = (quality: AudioQuality | undefined): string =>
   QUALITY_LABELS[getQualityLevel(quality)];
@@ -60,13 +171,91 @@ export const getQualityLabel = (quality: AudioQuality | undefined): string =>
 /**
  * 取音质等级完整文案
  * @param quality - 音质信息；缺少信息时使用默认 Low Quality
- * @returns 完整文案（Low Quality / Standard Quality / High Quality / Lossless / Hi-Res）
+ * @returns 完整文案
  */
 export const getQualityFullLabel = (quality: AudioQuality | undefined): string =>
   QUALITY_FULL_LABELS[getQualityLevel(quality)];
 
-/** 是否为无损级别（hi-res 或 lossless） */
+/**
+ * 是否为无损音频；有实际编解码器信息时以编码格式为准，避免有损环绕流误标无损
+ * @param quality - 音质信息
+ * @returns 是否属于无损格式
+ */
 export const isLosslessQuality = (quality: AudioQuality | undefined): boolean => {
-  const level = getQualityLevel(quality);
-  return level === "hi-res" || level === "lossless";
+  if (!quality) return false;
+  if (quality.codec && quality.codec !== "unknown") {
+    return isLosslessCodec(quality.codec);
+  }
+  return LOSSLESS_LEVELS.has(getQualityLevel(quality));
+};
+
+/**
+ * 格式化采样率显示文本
+ * @param sampleRateHz - 采样率（Hz）
+ * @returns 格式化后的采样率文本，缺省返回 "--"
+ */
+export const formatSampleRate = (sampleRateHz?: number): string => {
+  if (!sampleRateHz || sampleRateHz <= 0) return "--";
+  return `${(sampleRateHz / 1000).toFixed(1)} kHz`;
+};
+
+/**
+ * 格式化位深显示文本
+ * @param bits - 位深（bit）
+ * @returns 格式化后的位深文本，缺省返回 "--"
+ */
+export const formatBitDepth = (bits?: number): string => {
+  if (!bits || bits <= 0) return "--";
+  return `${bits} bit`;
+};
+
+/**
+ * 格式化比特率显示文本（统一按 bps 转为 kbps）
+ * @param rawBitRateBps - 比特率（bps）
+ * @returns 格式化后的比特率文本，缺省返回 "--"
+ */
+export const formatBitRate = (rawBitRateBps?: number): string => {
+  if (!rawBitRateBps || rawBitRateBps <= 0) return "--";
+  const bitRateKbps = Math.max(1, Math.round(rawBitRateBps / 1000));
+  return `${bitRateKbps} kbps`;
+};
+
+/**
+ * 格式化声道数显示文本
+ * @param channelCount - 声道数量
+ * @param t - i18n 翻译函数
+ * @returns 本地化声道文本，缺省返回 "--"
+ */
+export const formatChannels = (
+  channelCount: number | undefined,
+  t: (key: string) => string,
+): string => {
+  if (!channelCount || channelCount <= 0) return "--";
+  if (channelCount === 1) return `${t("quality.mono")} · 1`;
+  if (channelCount === 2) return `${t("quality.stereo")} · 2`;
+  return `${t("quality.multiChannel")} · ${channelCount}`;
+};
+
+/**
+ * 获取指定音质档位的格式化文件大小提示（取自曲目目录 metadata）
+ * @param track - 曲目对象
+ * @param level - 目标音质档位
+ * @returns 格式化后的体积字符串；未知时返回 undefined
+ */
+export const formatQualitySizeHint = (
+  track: Track | null | undefined,
+  level: QualityLevel,
+): string | undefined => {
+  const size = track?.qualitySizes?.[level];
+  return size && size > 0 ? formatFileSize(size) : undefined;
+};
+
+/**
+ * 获取曲目当前生效音源的精确文件大小（字节），不回退目录估算值
+ * @param track - 曲目对象
+ * @returns 文件大小（字节）；未知时返回 undefined
+ */
+export const getTrackFileSize = (track: Track | null | undefined): number | undefined => {
+  if (!track) return undefined;
+  return track.fileSize && track.fileSize > 0 ? track.fileSize : undefined;
 };

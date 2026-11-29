@@ -1,4 +1,4 @@
-import type { AudioQuality, Track, TrackFee } from "@shared/types/player";
+import type { AudioQuality, QualityFileSizes, Track, TrackFee } from "@shared/types/player";
 import type { CoverItem } from "@/types/artist";
 
 import type {
@@ -73,6 +73,22 @@ const kgTrackQuality = (
 };
 
 /**
+ * 提取 KG 歌曲各音质档位的文件大小（字节）
+ * @param song - KG 歌曲
+ * @returns 各档位文件大小映射，均未知时返回 undefined
+ */
+const extractKGQualitySizes = (song: KGSong): QualityFileSizes | undefined => {
+  const raw = song.sizes;
+  if (!raw) return undefined;
+  const sizes: QualityFileSizes = {};
+  if (raw["128k"] && raw["128k"] > 0) sizes.lq = raw["128k"];
+  if (raw["320k"] && raw["320k"] > 0) sizes.hq = raw["320k"];
+  if (raw.flac && raw.flac > 0) sizes.lossless = raw.flac;
+  if (raw.flac24bit && raw.flac24bit > 0) sizes["hi-res"] = raw.flac24bit;
+  return Object.keys(sizes).length > 0 ? sizes : undefined;
+};
+
+/**
  * 将 KG 歌曲转换为统一 Track 对象
  * @param song - KG 歌曲对象
  * @returns Track 实例
@@ -114,6 +130,7 @@ export const kgSongToTrack = (song: KGSong): Track => {
     discTitle: song.discTitle,
     duration: durationMs,
     quality: audio?.quality,
+    qualitySizes: extractKGQualitySizes(song),
     fileSize: audio?.fileSize,
     fee: kgTrackFee(song),
     explicit: song.explicit || undefined,

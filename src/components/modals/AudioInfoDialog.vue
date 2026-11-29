@@ -3,6 +3,15 @@ import type { AudioStreamInfo } from "@shared/types/player";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
+import {
+  formatBitDepth,
+  formatBitRate,
+  formatChannels,
+  formatSampleRate,
+  getQualityLevel,
+  getTrackFileSize,
+} from "@/utils/quality";
+import { formatFileSize } from "@/utils/format";
 
 const { t } = useI18n();
 const media = useMediaStore();
@@ -41,60 +50,16 @@ const quality = computed(() => media.detail?.quality ?? media.track?.quality);
 /** 编码格式 */
 const codecText = computed(() => quality.value?.codec?.toUpperCase() || "--");
 
-/**
- * 格式化采样率显示文本
- * @param sampleRateHz - 采样率（Hz）
- * @returns 格式化后的采样率文本
- */
-const formatSampleRate = (sampleRateHz?: number): string => {
-  if (!sampleRateHz) {
-    return "--";
-  }
-  return `${(sampleRateHz / 1000).toFixed(1)} kHz`;
-};
+/** 音质档位文案 */
+const qualityTierText = computed(() =>
+  quality.value ? t(`settings.songLevel.${getQualityLevel(quality.value)}`) : "--",
+);
 
-/**
- * 格式化位深显示文本
- * @param bits - 位深
- * @returns 格式化后的位深文本
- */
-const formatBitDepth = (bits?: number): string => {
-  if (!bits || bits <= 0) {
-    return "--";
-  }
-  return `${bits} bit`;
-};
-
-/**
- * 格式化比特率显示文本
- * @param rawBitRate - 原始比特率数值
- * @returns 格式化后的比特率文本
- */
-const formatBitRate = (rawBitRate?: number): string => {
-  if (!rawBitRate) {
-    return "--";
-  }
-  const bitRateKbps = rawBitRate > 10000 ? Math.round(rawBitRate / 1000) : Math.round(rawBitRate);
-  return `${bitRateKbps} kbps`;
-};
-
-/**
- * 格式化声道数显示文本
- * @param channelCount - 声道数量
- * @returns 格式化后的声道文本
- */
-const formatChannels = (channelCount?: number): string => {
-  if (!channelCount) {
-    return "--";
-  }
-  if (channelCount === 1) {
-    return `${t("quality.mono")} · 1`;
-  }
-  if (channelCount === 2) {
-    return `${t("quality.stereo")} · 2`;
-  }
-  return `${t("quality.multiChannel")} · ${channelCount}`;
-};
+/** 文件大小文案（未知时为空） */
+const fileSizeText = computed(() => {
+  const bytes = getTrackFileSize(media.track);
+  return bytes ? formatFileSize(bytes) : "";
+});
 
 /** 核心参数小卡片数据 */
 const coreCards = computed(() => {
@@ -113,7 +78,7 @@ const coreCards = computed(() => {
     { label: t("quality.sampleRate"), value: formatSampleRate(outputSampleRate) },
     { label: t("quality.bitDepth"), value: formatBitDepth(outputBitDepth) },
     { label: t("quality.bitRate"), value: formatBitRate(currentQuality?.bitRate) },
-    { label: t("quality.channels"), value: formatChannels(outputChannels) },
+    { label: t("quality.channels"), value: formatChannels(outputChannels, t) },
   ];
 });
 
@@ -216,26 +181,35 @@ interface InfoSection {
 }
 
 /** 分类参数列表 */
-const sections = computed<InfoSection[]>(() => [
-  {
-    title: t("quality.outputSection"),
-    items: [
-      { label: t("quality.codec"), value: codecText.value },
-      { label: t("quality.outputMode"), value: outputModeText.value },
-      { label: t("quality.resampling"), value: resamplingStatusText.value },
-      { label: t("settings.outputDevice.label"), value: currentDeviceName.value, colSpan: true },
-    ],
-  },
-  {
-    title: t("quality.dspSection"),
-    items: [
-      { label: t("equalizer.title"), value: equalizerStatusText.value },
-      { label: t("quality.tempoPitch"), value: tempoPitchStatusText.value },
-      { label: t("settings.loudnessNormalization.label"), value: loudnessNormalizationText.value },
-      { label: t("quality.limiter"), value: limiterStatusText.value },
-    ],
-  },
-]);
+const sections = computed<InfoSection[]>(() => {
+  const hasFileSize = Boolean(fileSizeText.value);
+  const outputItems: InfoItem[] = [
+    { label: t("quality.tier"), value: qualityTierText.value, colSpan: hasFileSize },
+    { label: t("quality.codec"), value: codecText.value },
+    ...(hasFileSize ? [{ label: t("quality.fileSize"), value: fileSizeText.value }] : []),
+    { label: t("quality.outputMode"), value: outputModeText.value },
+    { label: t("quality.resampling"), value: resamplingStatusText.value },
+    { label: t("settings.outputDevice.label"), value: currentDeviceName.value, colSpan: true },
+  ];
+  return [
+    {
+      title: t("quality.outputSection"),
+      items: outputItems,
+    },
+    {
+      title: t("quality.dspSection"),
+      items: [
+        { label: t("equalizer.title"), value: equalizerStatusText.value },
+        { label: t("quality.tempoPitch"), value: tempoPitchStatusText.value },
+        {
+          label: t("settings.loudnessNormalization.label"),
+          value: loudnessNormalizationText.value,
+        },
+        { label: t("quality.limiter"), value: limiterStatusText.value },
+      ],
+    },
+  ];
+});
 </script>
 
 <template>

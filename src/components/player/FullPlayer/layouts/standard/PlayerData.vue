@@ -4,7 +4,7 @@ import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
-import { getQualityLabel, getQualityLevel } from "@/utils/quality";
+import { getQualityLabel, isLosslessQuality } from "@/utils/quality";
 import {
   canNavigateToResource,
   navigateToResource,
@@ -120,10 +120,7 @@ const quality = computed(() => media.detail?.quality ?? displayTrack.value?.qual
 const qualityLabel = computed(() => getQualityLabel(quality.value));
 
 /** 是否为无损级别（显示图标） */
-const showLosslessIcon = computed(() => {
-  const level = getQualityLevel(quality.value);
-  return level === "hi-res" || level === "lossless";
-});
+const showLosslessIcon = computed(() => isLosslessQuality(quality.value));
 
 /** 歌词格式标签 */
 const lyricLabel = computed(() => media.activeLyric?.format.toUpperCase() ?? "NO-LRC");
@@ -191,13 +188,16 @@ const alignItems = computed(() => {
       >
         {{ sourceLabel }}
       </span>
-      <span
-        class="inline-flex items-center gap-1 leading-none px-1.5 py-1.2 rounded-md border border-solid border-cover/30 cursor-pointer transition-colors hover:border-cover/60"
-        @click="status.audioInfoOpen = true"
-      >
-        <IconSpLossless v-if="showLosslessIcon" class="text-[1.4em] -my-[0.4em]" />
-        {{ qualityLabel }}
-      </span>
+      <QualityInfoPopover :quality="quality" :track="displayTrack" cover clickable>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 leading-none px-1.5 py-1.2 rounded-md border border-solid border-cover/30 bg-transparent text-inherit cursor-pointer transition-colors hover:border-cover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cover/50"
+          @click="status.audioInfoOpen = true"
+        >
+          <IconSpLossless v-if="showLosslessIcon" class="text-[1.4em] -my-[0.4em]" />
+          {{ qualityLabel }}
+        </button>
+      </QualityInfoPopover>
       <STooltip
         v-if="manualPicked"
         :content="t('player.lyricMatch.preferenceIgnored')"

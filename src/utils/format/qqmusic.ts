@@ -4,7 +4,7 @@ import type {
   QMArtistItem,
   QMPlaylistItem,
 } from "@shared/types/platform/qqmusic";
-import type { AudioQuality, Track, TrackFee } from "@shared/types/player";
+import type { AudioQuality, QualityFileSizes, Track, TrackFee } from "@shared/types/player";
 import type { CoverItem } from "@/types/artist";
 
 export const qqAlbumCover = (mid: string, size = 300): string =>
@@ -64,6 +64,22 @@ const qqTrackQuality = (song: QMSong): { quality: AudioQuality; fileSize: number
   return undefined;
 };
 
+/**
+ * 提取 QM 歌曲各音质档位的文件大小（字节）
+ * @param song - QM 歌曲
+ * @returns 各档位文件大小映射，均未知时返回 undefined
+ */
+const extractQQQualitySizes = (song: QMSong): QualityFileSizes | undefined => {
+  const sizes: QualityFileSizes = {};
+  if (song.size128 && song.size128 > 0) sizes.lq = song.size128;
+  if (song.sizeOgg && song.sizeOgg > 0) sizes.sq = song.sizeOgg;
+  if (song.size320 && song.size320 > 0) sizes.hq = song.size320;
+  const losslessSize = song.sizeFlac || song.sizeApe;
+  if (losslessSize && losslessSize > 0) sizes.lossless = losslessSize;
+  if (song.sizeHiRes && song.sizeHiRes > 0) sizes["hi-res"] = song.sizeHiRes;
+  return Object.keys(sizes).length > 0 ? sizes : undefined;
+};
+
 export const qqSongToTrack = (song: QMSong): Track => {
   const cover = song.cover || (song.albumMid ? qqAlbumCover(song.albumMid) : undefined);
   const audio = qqTrackQuality(song);
@@ -82,6 +98,7 @@ export const qqSongToTrack = (song: QMSong): Track => {
     disc: song.disc,
     duration: song.duration ?? 0,
     quality: audio?.quality,
+    qualitySizes: extractQQQualitySizes(song),
     fileSize: audio?.fileSize,
     fee: qqTrackFee(song),
     explicit: song.explicit || undefined,

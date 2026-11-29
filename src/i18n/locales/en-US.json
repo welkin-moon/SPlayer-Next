@@ -618,6 +618,9 @@
     "outputMode": "Output Mode",
     "dspSection": "Audio Processing",
     "details": "Audio Details",
+    "tier": "Quality Tier",
+    "fileSize": "File Size",
+    "clickForMore": "Click for full output details",
     "codec": "Codec",
     "sampleRate": "Sample Rate",
     "bitDepth": "Bit Depth",
@@ -979,7 +982,11 @@
       "sq": "Higher (SQ)",
       "hq": "Extreme (HQ)",
       "lossless": "Lossless",
-      "hi-res": "Hi-Res"
+      "hi-res": "Hi-Res",
+      "jyeffect": "HD Surround (Spatial)",
+      "sky": "Immersive Surround (Sky)",
+      "vivid": "Vivid",
+      "jymaster": "Master"
     },
     "allowTrialPlay": {
       "label": "Allow Trial Playback",

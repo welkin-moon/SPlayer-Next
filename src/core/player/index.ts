@@ -3,6 +3,7 @@ import type {
   LoadResult,
   PlaybackContext,
   RepeatMode,
+  ResolvedQualityMeta,
   ShuffleMode,
   Track,
 } from "@shared/types/player";
@@ -57,6 +58,8 @@ interface LoadRuntimeOptions {
   context?: PlaybackContext;
   /** 原生交叉过渡已经完成时直接应用其元数据 */
   transitionResult?: IpcResponse<LoadResult>;
+  /** 在线音源实际命中的音质档位与体积元数据 */
+  resolvedMeta?: ResolvedQualityMeta;
 }
 
 /** 单次音源兜底过程的重试状态 */
@@ -196,7 +199,11 @@ export const load = async (
       consecutiveFailures = 0;
       const media = useMediaStore();
       // 把引擎提取的 mediaInfo 与已有 Track 合并；身份字段保留
-      media.enrichTrack(mediaInfo, detail);
+      if (options.resolvedMeta) {
+        media.enrichTrack(mediaInfo, detail, options.resolvedMeta);
+      } else {
+        media.enrichTrack(mediaInfo, detail);
+      }
       const enriched = media.track;
       // 更新队列中的 Track 元数据
       if (enriched) {
@@ -246,6 +253,7 @@ const resolveTrackSourceWithRetry = (
   track: Track,
   retry: SourceRetryState,
   onError: (error: string) => void,
+  shouldContinue?: () => boolean,
 ): Promise<ResolvedTrackSource | null> =>
   resolveTrackSource(track, {
     silent: true,
@@ -253,6 +261,7 @@ const resolveTrackSourceWithRetry = (
     skipDownloaded: retry.skipDownloaded,
     skipOfficialOnline: retry.skipOfficialOnline,
     skipPluginIds: [...retry.skippedPluginIds],
+    shouldContinue,
   });
 
 /**
@@ -308,17 +317,27 @@ const loadTrackSourceWithFallback = async (
     let resolutionError: string | undefined;
     const resolved =
       firstTry ??
-      (await resolveTrackSourceWithRetry(track, retry, (error) => {
-        resolutionError = error;
-      }));
+      (await resolveTrackSourceWithRetry(
+        track,
+        retry,
+        (error) => {
+          resolutionError = error;
+        },
+        shouldContinue,
+      ));
     firstTry = null;
     if (!shouldContinue()) return { status: "cancelled" };
     // 没有可用插件不代表原音源失败原因，优先保留实际加载错误
     if (!resolved) return lastFailure ?? { status: "unresolved", error: resolutionError };
+    const resolvedMeta: ResolvedQualityMeta | undefined =
+      resolved.provider !== "local" && resolved.provider !== "streaming"
+        ? { ...resolved.resolvedMeta, bindFileSize: true }
+        : resolved.resolvedMeta;
     const result = await load(resolved.source, autoPlay, track, {
       preparedId: usingInitial ? preparedId : undefined,
       suppressErrorToast: true,
       context,
+      resolvedMeta,
     });
     if (!shouldContinue()) return { status: "cancelled" };
     if (!result.ok) lastFailure = { status: "loaded", result, resolved };

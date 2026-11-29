@@ -11,6 +11,10 @@ const QUALITY_LEVELS = ["128", "320", "flac", "high"] as const;
 type QualityLevel = (typeof QUALITY_LEVELS)[number];
 
 const QUALITY_MAP: Record<string, QualityLevel> = {
+  jymaster: "high",
+  vivid: "high",
+  sky: "high",
+  jyeffect: "high",
   "hi-res": "high",
   lossless: "flac",
   hq: "320",

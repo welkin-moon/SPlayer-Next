@@ -1,6 +1,7 @@
 import type { SettingCategory } from "@/types/settings-schema";
 import DownloadDirConfig from "@/components/settings/custom/DownloadDirConfig.vue";
 import IconLucideDownload from "~icons/lucide/download";
+import { QUALITY_LEVELS_DESC } from "@/utils/quality";
 
 const downloadCategory: SettingCategory = {
   id: "download",
@@ -31,13 +32,10 @@ const downloadCategory: SettingCategory = {
           key: "downloadQuality",
           type: "select",
           binding: { store: "settings", path: "system.download.quality" },
-          options: [
-            { value: "hi-res", label: "Hi-Res" },
-            { value: "lossless", label: "Lossless" },
-            { value: "hq", label: "HQ" },
-            { value: "sq", label: "SQ" },
-            { value: "lq", label: "LQ" },
-          ],
+          options: QUALITY_LEVELS_DESC.map((value) => ({
+            value,
+            labelKey: `settings.songLevel.${value}`,
+          })),
           defaultValue: "lossless",
         },
         {

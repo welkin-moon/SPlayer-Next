@@ -57,3 +57,29 @@ describe("NCM歌曲碟片解析", () => {
     expect({ disc: track.disc, discTitle: track.discTitle }).toEqual(expected);
   });
 });
+
+describe("NCM歌曲音质档位与体积提取", () => {
+  it("提取各音质档位文件大小且不将 privilege.maxBrLevel 误标到目录变体音质上", () => {
+    const song = {
+      id: 42,
+      name: "母带测试",
+      l: { br: 128000, fid: 1, size: 3_200_000, vd: 0, sr: 44100 },
+      m: { br: 192000, fid: 2, size: 4_800_000, vd: 0, sr: 44100 },
+      h: { br: 320000, fid: 3, size: 8_000_000, vd: 0, sr: 44100 },
+      sq: { br: 900000, fid: 4, size: 28_000_000, vd: 0, sr: 44100 },
+      hr: { br: 2400000, fid: 5, size: 65_000_000, vd: 0, sr: 96000 },
+      privilege: { maxBrLevel: "jymaster" },
+    } as unknown as NeteaseSong;
+
+    const track = songToTrack(song);
+    expect(track.fileSize).toBe(65_000_000);
+    expect(track.quality?.level).toBeUndefined();
+    expect(track.qualitySizes).toEqual({
+      lq: 3_200_000,
+      sq: 4_800_000,
+      hq: 8_000_000,
+      lossless: 28_000_000,
+      "hi-res": 65_000_000,
+    });
+  });
+});

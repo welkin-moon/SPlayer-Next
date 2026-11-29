@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   error: vi.fn(),
   lookup: vi.fn(),
   cacheLookup: vi.fn(),
+  cacheFetch: vi.fn(),
   settings: {
     player: { songLevel: "hq", allowTrialPlay: false },
     system: { cache: { songCache: { enabled: false } } },
@@ -23,16 +24,20 @@ vi.mock("@/apis/song/netease", () => ({ resolveNeteaseUrl: mocks.netease }));
 vi.mock("@/apis/song/qqmusic", () => ({ resolveQQMusicUrl: mocks.qqmusic }));
 vi.mock("@/apis/song/kugou", () => ({ resolveKugouUrl: mocks.kugou }));
 vi.mock("@/utils/errors", () => ({ handleError: mocks.error }));
-import { resolveTrackSource } from "./audioSource";
+import { resetResolvedCacheMetaForTest, resolveTrackSource } from "./audioSource";
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetResolvedCacheMetaForTest(true);
   mocks.lookup.mockReset().mockResolvedValue(null);
+  mocks.cacheFetch.mockReset().mockResolvedValue(null);
+  mocks.settings.player.songLevel = "hq";
+  mocks.settings.player.allowTrialPlay = false;
   mocks.settings.system.cache.songCache.enabled = false;
   Object.assign(window, {
     api: {
       download: { lookup: mocks.lookup },
-      cache: { song: { lookup: mocks.cacheLookup } },
+      cache: { song: { lookup: mocks.cacheLookup, fetch: mocks.cacheFetch } },
     },
   });
 });
@@ -130,5 +135,123 @@ describe("音源解析失败原因", () => {
       duration: 1000,
     });
     expect(mocks.error).toHaveBeenCalledExactlyOnceWith(ErrorCode.NETEASE_UNAVAILABLE);
+  });
+
+  it("缓存真正提交后持久化档位与体积，重启后可恢复，记录被淘汰后不误标请求档位", async () => {
+    mocks.settings.player.songLevel = "jymaster";
+    mocks.settings.system.cache.songCache.enabled = true;
+    mocks.cacheLookup
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce("C:/cache/master.flac")
+      .mockResolvedValueOnce("C:/cache/master.flac");
+    mocks.cacheFetch.mockResolvedValueOnce("C:/cache/master.flac");
+    mocks.netease.mockResolvedValueOnce({
+      available: true,
+      url: "https://music/master.flac",
+      isTrial: false,
+      level: "jymaster",
+      size: 118_000_000,
+    });
+    const track: Track = {
+      id: "99",
+      title: "master",
+      source: "netease",
+      artists: [],
+      duration: 1000,
+    };
+
+    const first = await resolveTrackSource(track);
+    expect(first?.resolvedMeta).toEqual({
+      qualityLevel: "jymaster",
+      fileSize: 118_000_000,
+      bindFileSize: true,
+    });
+    await first?.cacheRequest?.();
+
+    resetResolvedCacheMetaForTest(false);
+    const cachedAfterRestart = await resolveTrackSource(track);
+    expect(cachedAfterRestart).toEqual({
+      source: "C:/cache/master.flac",
+      fromCache: true,
+      provider: "cache",
+      resolvedMeta: {
+        qualityLevel: "jymaster",
+        fileSize: 118_000_000,
+        bindFileSize: true,
+      },
+    });
+
+    resetResolvedCacheMetaForTest(true);
+    const cachedAfterEviction = await resolveTrackSource(track);
+    expect(cachedAfterEviction).toEqual({
+      source: "C:/cache/master.flac",
+      fromCache: true,
+      provider: "cache",
+    });
+  });
+
+  it("缓存文件被无元数据的音源替换提交时清理旧的缓存元数据", async () => {
+    mocks.settings.player.songLevel = "jymaster";
+    mocks.settings.system.cache.songCache.enabled = true;
+    mocks.cacheLookup
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce("C:/cache/replaced.mp3");
+    mocks.cacheFetch
+      .mockResolvedValueOnce("C:/cache/master.flac")
+      .mockResolvedValueOnce("C:/cache/replaced.mp3");
+    mocks.netease
+      .mockResolvedValueOnce({
+        available: true,
+        url: "https://music/master.flac",
+        isTrial: false,
+        level: "jymaster",
+        size: 118_000_000,
+      })
+      .mockResolvedValueOnce({
+        available: true,
+        url: "https://music/unknown.mp3",
+        isTrial: false,
+      });
+    const track: Track = {
+      id: "101",
+      title: "replace",
+      source: "netease",
+      artists: [],
+      duration: 1000,
+    };
+
+    const first = await resolveTrackSource(track);
+    await first?.cacheRequest?.();
+    const second = await resolveTrackSource(track);
+    await second?.cacheRequest?.();
+
+    const cached = await resolveTrackSource(track);
+    expect(cached).toEqual({
+      source: "C:/cache/replaced.mp3",
+      fromCache: true,
+      provider: "cache",
+    });
+  });
+
+  it("关闭试听时保留高阶档位返回的 VIP 错误而非覆写为试听禁用", async () => {
+    mocks.settings.player.songLevel = "lossless";
+    mocks.settings.player.allowTrialPlay = false;
+    mocks.netease.mockResolvedValueOnce({
+      available: true,
+      url: "https://music/trial.mp3",
+      isTrial: true,
+      fallbackErrorCode: ErrorCode.NETEASE_VIP_REQUIRED,
+    });
+    const onError = vi.fn();
+    const track: Track = {
+      id: "102",
+      title: "vip",
+      source: "netease",
+      artists: [],
+      duration: 1000,
+    };
+    expect(await resolveTrackSource(track, { silent: true, onError })).toBeNull();
+    expect(onError).toHaveBeenCalledExactlyOnceWith(ErrorCode.NETEASE_VIP_REQUIRED);
   });
 });

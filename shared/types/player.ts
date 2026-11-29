@@ -2,7 +2,7 @@ import type { PlaybackQueueSnapshot } from "./music";
 import type { LyricFormat } from "lyric-kit";
 
 import type { Platform } from "./platform";
-import type { MusicSearchCandidate } from "./plugin";
+import type { MusicSearchCandidate, OnlineQualityLevel } from "./plugin";
 
 /** 播放器状态 */
 export type PlayerState = "idle" | "loading" | "playing" | "paused" | "stopped";
@@ -75,6 +75,21 @@ export interface AudioQuality {
   bitsPerSample: number;
   bitRate: number;
   codec: string;
+  /** 已知的在线或平台音质档位 */
+  level?: OnlineQualityLevel;
+}
+
+/** 各音质档位对应的文件大小（字节） */
+export type QualityFileSizes = Partial<Record<OnlineQualityLevel, number>>;
+
+/** 音源解析得到的实际音质档位与体积元数据 */
+export interface ResolvedQualityMeta {
+  /** 实际命中的在线音质档位 */
+  qualityLevel?: OnlineQualityLevel;
+  /** 实际命中的音频文件大小（字节） */
+  fileSize?: number;
+  /** 是否将当前播放文件大小严格绑定到本次解析音源（未知时清空旧值） */
+  bindFileSize?: boolean;
 }
 
 /**
@@ -148,6 +163,8 @@ export interface Track {
   ctime?: number;
   /** 音质信息 */
   quality?: AudioQuality;
+  /** 各音质档位的文件大小（字节） */
+  qualitySizes?: QualityFileSizes;
   /** 付费标记 */
   fee?: TrackFee;
   /** 是否包含露骨内容（脏标） */

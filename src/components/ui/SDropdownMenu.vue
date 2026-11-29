@@ -7,6 +7,8 @@ export interface DropdownMenuItem {
   key: string;
   /** 显示文本 */
   label: string;
+  /** 可选右侧辅助提示（如文件大小） */
+  hint?: string;
   /** 图标组件 */
   icon?: Component;
   /** 是否禁用 */
@@ -135,6 +137,9 @@ const menuItemClass = computed(() =>
                       class="size-3.5 opacity-60 shrink-0"
                     />
                     <span>{{ child.label }}</span>
+                    <span v-if="child.hint" class="ml-auto pl-3 text-xs opacity-55 tabular-nums">
+                      {{ child.hint }}
+                    </span>
                   </DropdownMenuItem>
                 </template>
               </DropdownMenuSubContent>
@@ -149,6 +154,9 @@ const menuItemClass = computed(() =>
           >
             <component :is="item.icon" v-if="item.icon" class="size-3.5 opacity-60 shrink-0" />
             <span>{{ item.label }}</span>
+            <span v-if="item.hint" class="ml-auto pl-3 text-xs opacity-55 tabular-nums">
+              {{ item.hint }}
+            </span>
           </DropdownMenuItem>
         </template>
       </DropdownMenuContent>

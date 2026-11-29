@@ -163,41 +163,55 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         <span class="text-cover/50 cursor-pointer select-none" @click="toggleTimeFormat">
           {{ timeDisplay[0] }}
         </span>
-        <span
+        <QualityInfoPopover
           v-if="quality || status.transitioning"
-          class="inline-grid place-items-center overflow-hidden px-1.5 py-0.5 rounded-[4px] text-[max(1.5vh,13px)] leading-none text-cover/80 transition-colors duration-200"
-          :class="status.transitioning ? 'cursor-default' : 'cursor-pointer bg-cover/15'"
-          @click="!status.transitioning && (status.audioInfoOpen = true)"
+          :quality="quality"
+          :track="displayTrack"
+          :disabled="status.transitioning || !quality"
+          cover
+          clickable
         >
-          <span
-            class="[grid-area:1/1] flex items-center gap-1 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
-            :class="status.transitioning ? 'opacity-0 -translate-y-1' : 'opacity-100 translate-y-0'"
-            :aria-hidden="status.transitioning"
-          >
-            <template v-if="quality">
-              <IconSpLossless v-if="isLosslessQuality(quality)" class="text-[1.2em]" />
-              {{ getQualityLabel(quality) }}
-            </template>
-          </span>
-          <Transition
-            enter-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
-            leave-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
-            enter-from-class="opacity-0 translate-y-1"
-            leave-to-class="opacity-0 translate-y-1"
+          <button
+            type="button"
+            :disabled="status.transitioning"
+            class="inline-grid place-items-center overflow-hidden px-1.5 py-0.5 rounded-[4px] border-0 text-[max(1.5vh,13px)] leading-none text-cover/80 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cover/50"
+            :class="
+              status.transitioning ? 'cursor-default bg-transparent' : 'cursor-pointer bg-cover/15'
+            "
+            @click="!status.transitioning && (status.audioInfoOpen = true)"
           >
             <span
-              v-if="status.transitioning"
-              class="apple-transition-shine [grid-area:1/1] whitespace-nowrap"
-              role="status"
+              class="[grid-area:1/1] flex items-center gap-1 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+              :class="
+                status.transitioning ? 'opacity-0 -translate-y-1' : 'opacity-100 translate-y-0'
+              "
+              :aria-hidden="status.transitioning"
             >
-              {{
-                status.transitionMode === "automix"
-                  ? t("player.automixing")
-                  : t("player.transitioning")
-              }}
+              <template v-if="quality">
+                <IconSpLossless v-if="isLosslessQuality(quality)" class="text-[1.2em]" />
+                {{ getQualityLabel(quality) }}
+              </template>
             </span>
-          </Transition>
-        </span>
+            <Transition
+              enter-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+              leave-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+              enter-from-class="opacity-0 translate-y-1"
+              leave-to-class="opacity-0 translate-y-1"
+            >
+              <span
+                v-if="status.transitioning"
+                class="apple-transition-shine [grid-area:1/1] whitespace-nowrap"
+                role="status"
+              >
+                {{
+                  status.transitionMode === "automix"
+                    ? t("player.automixing")
+                    : t("player.transitioning")
+                }}
+              </span>
+            </Transition>
+          </button>
+        </QualityInfoPopover>
         <span v-else />
         <span class="text-right text-cover/50 cursor-pointer select-none" @click="toggleTimeFormat">
           {{ timeDisplay[1] }}

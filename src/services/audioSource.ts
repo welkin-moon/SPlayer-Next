@@ -1,6 +1,6 @@
-import type { Track, TrackSource } from "@shared/types/player";
+import type { ResolvedQualityMeta, Track, TrackSource } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
-import type { QualityLevel } from "@/utils/quality";
+import { toPluginQuality, type QualityLevel } from "@/utils/quality";
 import { streamingSourceForTrack } from "@shared/utils/streamingSource";
 import { useSettingsStore } from "@/stores/settings";
 import { usePluginsStore } from "@/stores/plugins";
@@ -18,6 +18,96 @@ const PLATFORM_TO_PLUGIN_SOURCE: Record<Platform, string> = {
   kugou: "kg",
 };
 
+/** 缓存键 → 实际提交缓存的在线档位与文件大小（有界持久缓存，避免重启后丢失高阶档位或误标降级） */
+const CACHE_META_STORAGE_KEY = "splayer:song-cache-meta";
+const MAX_CACHE_META_ENTRIES = 500;
+type CacheMetaEntry = Pick<ResolvedQualityMeta, "qualityLevel" | "fileSize">;
+
+let cacheMetaHydrated = false;
+const resolvedCacheMeta = new Map<string, CacheMetaEntry>();
+
+/** 从 localStorage 恢复已持久化的缓存元数据 */
+const hydrateCacheMeta = (): void => {
+  if (cacheMetaHydrated) return;
+  cacheMetaHydrated = true;
+  try {
+    const raw = globalThis.localStorage?.getItem(CACHE_META_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return;
+    for (const entry of parsed) {
+      if (!Array.isArray(entry) || typeof entry[0] !== "string") continue;
+      const meta = entry[1] as CacheMetaEntry | undefined;
+      if (meta && (meta.qualityLevel || (typeof meta.fileSize === "number" && meta.fileSize > 0))) {
+        resolvedCacheMeta.set(entry[0], meta);
+      }
+    }
+  } catch {
+    // 忽略损坏或不可用的存储
+  }
+};
+
+/** 将有界缓存元数据同步写入 localStorage */
+const persistCacheMeta = (): void => {
+  try {
+    globalThis.localStorage?.setItem(
+      CACHE_META_STORAGE_KEY,
+      JSON.stringify(Array.from(resolvedCacheMeta.entries())),
+    );
+  } catch {
+    // 存储配额不足或无存储环境时静默忽略
+  }
+};
+
+/**
+ * 在缓存文件真正提交后原子更新或清理该缓存键的元数据
+ * @param key - 歌曲缓存键
+ * @param meta - 本次提交缓存的音质档位与文件大小；均未知时清除旧记录避免错配
+ */
+const syncCacheMetaOnCommit = (key: string, meta?: CacheMetaEntry): void => {
+  hydrateCacheMeta();
+  const hasLevel = !!meta?.qualityLevel;
+  const hasSize = typeof meta?.fileSize === "number" && meta.fileSize > 0;
+  if (!hasLevel && !hasSize) {
+    if (resolvedCacheMeta.delete(key)) persistCacheMeta();
+    return;
+  }
+  const normalized: CacheMetaEntry = {
+    ...(hasLevel ? { qualityLevel: meta!.qualityLevel } : {}),
+    ...(hasSize ? { fileSize: meta!.fileSize } : {}),
+  };
+  if (resolvedCacheMeta.has(key)) resolvedCacheMeta.delete(key);
+  resolvedCacheMeta.set(key, normalized);
+  if (resolvedCacheMeta.size > MAX_CACHE_META_ENTRIES) {
+    const oldest = resolvedCacheMeta.keys().next().value;
+    if (oldest !== undefined) resolvedCacheMeta.delete(oldest);
+  }
+  persistCacheMeta();
+};
+
+/**
+ * 读取指定缓存键已提交的元数据
+ * @param key - 歌曲缓存键
+ * @returns 已记录的音质档位与文件大小，无记录返回 undefined
+ */
+const readCacheMeta = (key: string): CacheMetaEntry | undefined => {
+  hydrateCacheMeta();
+  return resolvedCacheMeta.get(key);
+};
+
+/** 重置内存缓存元数据（仅供单测模拟进程重启或淘汰） */
+export const resetResolvedCacheMetaForTest = (clearStorage = false): void => {
+  resolvedCacheMeta.clear();
+  cacheMetaHydrated = false;
+  if (clearStorage) {
+    try {
+      globalThis.localStorage?.removeItem(CACHE_META_STORAGE_KEY);
+    } catch {
+      // 忽略无存储环境
+    }
+  }
+};
+
 /** 解析选项 */
 export interface ResolveTrackSourceOptions {
   /** 已下载文件加载失败时跳过，继续解析缓存或在线音源 */
@@ -30,6 +120,8 @@ export interface ResolveTrackSourceOptions {
   skipOfficialOnline?: boolean;
   /** 是否静默解析 */
   silent?: boolean;
+  /** 竞态取消校验，返回 false 时提前终止串行降级请求 */
+  shouldContinue?: () => boolean;
 }
 
 /**
@@ -67,8 +159,10 @@ export type OnlineResolveResult =
       isTrial: boolean;
       provider: "official" | "plugin" | "trial";
       pluginId?: string;
+      resolvedMeta?: ResolvedQualityMeta;
     }
-  | { ok: false; errorCode: ErrorCode };
+  | { ok: false; errorCode: ErrorCode; cancelled?: false }
+  | { ok: false; cancelled: true };
 
 /**
  * 通过插件解析曲目音频地址，独立来源直接调用所属插件
@@ -83,6 +177,7 @@ export const resolveByPlugin = async (
   skipPluginIds: readonly string[] = [],
 ): Promise<OnlineResolveResult> => {
   const fail = (errorCode: ErrorCode): OnlineResolveResult => ({ ok: false, errorCode });
+  const pluginQuality = toPluginQuality(quality);
   const plugins = usePluginsStore();
   if (track.source === "plugin") {
     const origin = track.plugin;
@@ -101,7 +196,7 @@ export const resolveByPlugin = async (
       const res = await window.api.plugins.resolveUrl({
         pluginId: origin.pluginId,
         source: origin.source,
-        quality,
+        quality: pluginQuality,
         musicInfo: { ...origin.musicInfo, songmid: origin.musicInfo.id },
       });
       const current = plugins.list.find((info) => info.manifest.id === origin.pluginId);
@@ -170,7 +265,7 @@ export const resolveByPlugin = async (
       const res = await window.api.plugins.resolveUrl({
         pluginId: plugin.manifest.id,
         source: pluginSource,
-        quality,
+        quality: pluginQuality,
         musicInfo,
       });
       if (res?.url) {
@@ -201,22 +296,47 @@ const resolveOnlineUrl = async (
 ): Promise<OnlineResolveResult> => {
   const settings = useSettingsStore();
   let trialUrl: string | null = null;
+  let trialErrorCode: ErrorCode | null = null;
   let officialErrorCode: ErrorCode | null = null;
   if (track.source === "netease" && !options.skipOfficialOnline) {
     const user = useUserStore();
     try {
-      const resolved = await resolveNeteaseUrl(track, songLevel, {
-        authenticated: user.isLoggedIn,
-        validate: () => user.fetchStatus(),
-      });
+      const resolved = await resolveNeteaseUrl(
+        track,
+        songLevel,
+        {
+          authenticated: user.isLoggedIn,
+          validate: () => user.fetchStatus(),
+        },
+        options.shouldContinue,
+      );
+      if (options.shouldContinue && !options.shouldContinue()) {
+        return { ok: false, cancelled: true };
+      }
       if (!resolved.available) {
+        if (resolved.cancelled) return { ok: false, cancelled: true };
         officialErrorCode = resolved.errorCode;
       } else if (!resolved.isTrial) {
-        return { ok: true, url: resolved.url, isTrial: false, provider: "official" };
+        const resolvedMeta: ResolvedQualityMeta = {
+          ...(resolved.level ? { qualityLevel: resolved.level } : {}),
+          ...(resolved.size ? { fileSize: resolved.size } : {}),
+          bindFileSize: true,
+        };
+        return {
+          ok: true,
+          url: resolved.url,
+          isTrial: false,
+          provider: "official",
+          resolvedMeta,
+        };
       } else {
         trialUrl = resolved.url;
+        trialErrorCode = resolved.fallbackErrorCode ?? null;
       }
     } catch (err) {
+      if (options.shouldContinue && !options.shouldContinue()) {
+        return { ok: false, cancelled: true };
+      }
       console.warn("[audio-source] official URL resolve failed:", err);
       officialErrorCode = ErrorCode.NETWORK_ERROR;
     }
@@ -245,12 +365,20 @@ const resolveOnlineUrl = async (
       officialErrorCode = ErrorCode.NETWORK_ERROR;
     }
   }
+  if (options.shouldContinue && !options.shouldContinue()) {
+    return { ok: false, cancelled: true };
+  }
   const pluginResolved = await resolveByPlugin(track, songLevel, options.skipPluginIds ?? []);
+  if (options.shouldContinue && !options.shouldContinue()) {
+    return { ok: false, cancelled: true };
+  }
   if (pluginResolved.ok) return pluginResolved;
   if (trialUrl && settings.player.allowTrialPlay) {
     return { ok: true, url: trialUrl, isTrial: true, provider: "trial" };
   }
-  if (trialUrl) return { ok: false, errorCode: ErrorCode.NETEASE_TRIAL_DISABLED };
+  if (trialUrl) {
+    return { ok: false, errorCode: trialErrorCode ?? ErrorCode.NETEASE_TRIAL_DISABLED };
+  }
   if (officialErrorCode) return { ok: false, errorCode: officialErrorCode };
   return pluginResolved;
 };
@@ -265,6 +393,8 @@ export interface ResolvedTrackSource {
   fromCache: boolean;
   provider: "local" | "download" | "cache" | "streaming" | "official" | "plugin" | "trial";
   pluginId?: string;
+  /** 音源解析得到的音质档位与体积元数据 */
+  resolvedMeta?: ResolvedQualityMeta;
   /**
    * 下载音源并返回可供原生预载使用的缓存路径
    * @param preloadId - 可选的预载消费者标识，用于缓存租约和独立取消
@@ -305,7 +435,7 @@ export const resolveTrackSource = async (
   if (track.source === "plugin") {
     const resolved = await resolveByPlugin(track, songLevel, options.skipPluginIds);
     if (!resolved.ok) {
-      reportLoadError(resolved.errorCode, options);
+      if (!resolved.cancelled) reportLoadError(resolved.errorCode, options);
       return null;
     }
     return {
@@ -337,7 +467,15 @@ export const resolveTrackSource = async (
   const cacheEnabled = settings.system.cache?.songCache?.enabled === true && cacheKey !== null;
   if (cacheEnabled) {
     const cached = await window.api.cache.song.lookup(cacheKey!);
-    if (cached) return { source: cached, fromCache: true, provider: "cache" };
+    if (cached) {
+      const remembered = readCacheMeta(cacheKey!);
+      return {
+        source: cached,
+        fromCache: true,
+        provider: "cache",
+        ...(remembered ? { resolvedMeta: { ...remembered, bindFileSize: true } } : {}),
+      };
+    }
   }
   // 流媒体
   if (track.source === "streaming") {
@@ -371,7 +509,7 @@ export const resolveTrackSource = async (
     try {
       const resolved = await resolveOnlineUrl(track, songLevel, options);
       if (!resolved.ok) {
-        reportLoadError(resolved.errorCode, options);
+        if (!resolved.cancelled) reportLoadError(resolved.errorCode, options);
         return null;
       }
       const url = resolved.url;
@@ -380,11 +518,21 @@ export const resolveTrackSource = async (
         fromCache: false,
         provider: resolved.provider,
         pluginId: resolved.pluginId,
+        ...(resolved.resolvedMeta ? { resolvedMeta: resolved.resolvedMeta } : {}),
       };
       if (cacheEnabled && !resolved.isTrial) {
         result.cacheRequest = async (preloadId, signal) => {
           if (signal?.aborted) return null;
-          return window.api.cache.song.fetch(cacheKey, track.source, url, preloadId);
+          const cachedPath = await window.api.cache.song.fetch(
+            cacheKey,
+            track.source,
+            url,
+            preloadId,
+          );
+          if (cachedPath) {
+            syncCacheMetaOnCommit(cacheKey, resolved.resolvedMeta);
+          }
+          return cachedPath;
         };
       }
       return result;

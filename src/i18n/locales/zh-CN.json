@@ -618,6 +618,9 @@
     "outputMode": "输出模式",
     "dspSection": "音频处理",
     "details": "音质详情",
+    "tier": "音质档位",
+    "fileSize": "文件大小",
+    "clickForMore": "点击查看完整输出信息",
     "codec": "编码格式",
     "sampleRate": "采样率",
     "bitDepth": "位深",
@@ -979,7 +982,11 @@
       "sq": "较高 (SQ)",
       "hq": "极高 (HQ)",
       "lossless": "无损 (Lossless)",
-      "hi-res": "高解析度无损 (Hi-Res)"
+      "hi-res": "高解析度无损 (Hi-Res)",
+      "jyeffect": "高清臻音 (Spatial)",
+      "sky": "沉浸环绕声 (Sky)",
+      "vivid": "臻品音质 (Vivid)",
+      "jymaster": "超清母带 (Master)"
     },
     "allowTrialPlay": {
       "label": "允许播放试听",

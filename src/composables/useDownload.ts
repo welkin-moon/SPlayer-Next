@@ -1,6 +1,11 @@
 import type { Track } from "@shared/types/player";
 import type { DownloadRequest, DownloadTagOptions, DownloadTask } from "@shared/types/download";
-import { QUALITY_LABELS, type QualityLevel } from "@/utils/quality";
+import {
+  formatQualitySizeHint,
+  getAvailableQualityLevels,
+  QUALITY_LABELS,
+  type QualityLevel,
+} from "@/utils/quality";
 import { useSettingsStore } from "@/stores/settings";
 import { toast } from "@/composables/useToast";
 
@@ -12,23 +17,27 @@ interface EnqueueOptions {
   taskId?: string;
 }
 
-/** 可下载音质档位（展示顺序） */
-const DOWNLOAD_QUALITY_LEVELS: QualityLevel[] = ["hi-res", "lossless", "hq", "sq", "lq"];
-
 /**
- * 构建下载音质菜单项
+ * 构建下载音质菜单项（按曲目来源能力过滤，已知体积时附带文件大小提示）
  * @param defaultLabel - 「跟随默认」项文案
  * @param keyPrefix - key 前缀；右键菜单用 "download:" 做路由，空音质表示默认
+ * @param track - 可选曲目，用于过滤支持档位并附带文件大小提示
+ * @returns 下载音质菜单项数组
  */
 export const buildDownloadQualityItems = (
   defaultLabel: string,
   keyPrefix = "",
-): { key: string; label: string }[] => [
+  track?: Track | null,
+): { key: string; label: string; hint?: string }[] => [
   { key: keyPrefix, label: defaultLabel },
-  ...DOWNLOAD_QUALITY_LEVELS.map((quality) => ({
-    key: `${keyPrefix}${quality}`,
-    label: QUALITY_LABELS[quality],
-  })),
+  ...getAvailableQualityLevels(track?.source, "desc").map((quality) => {
+    const hint = formatQualitySizeHint(track, quality);
+    return {
+      key: `${keyPrefix}${quality}`,
+      label: QUALITY_LABELS[quality],
+      ...(hint ? { hint } : {}),
+    };
+  }),
 ];
 
 export const useDownload = () => {

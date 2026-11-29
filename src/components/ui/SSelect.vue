@@ -5,6 +5,8 @@ import { usePopupZIndex } from "@/composables/useZIndex";
 export interface SSelectOption {
   value: string | number | boolean;
   label: string;
+  /** 可选右侧辅助提示（如文件大小） */
+  hint?: string;
   /** 单条选项的内联样式 */
   style?: StyleValue;
 }

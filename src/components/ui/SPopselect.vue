@@ -98,6 +98,13 @@ const handleChange = (val: string): void => {
             ]"
           >
             <SelectItemText class="flex-1 truncate">{{ opt.label }}</SelectItemText>
+            <span
+              v-if="opt.hint"
+              class="ml-2 shrink-0 text-xs tabular-nums"
+              :class="cover ? 'text-cover/50' : 'text-on-surface-variant/65'"
+            >
+              {{ opt.hint }}
+            </span>
             <SelectItemIndicator class="absolute right-2">
               <IconLucideCheck class="size-3.5" :class="cover ? 'text-cover' : 'text-primary'" />
             </SelectItemIndicator>
