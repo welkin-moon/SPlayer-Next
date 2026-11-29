@@ -405,6 +405,10 @@ export interface DownloadSettings {
   quality: OnlineQualityLevel;
   /** 模拟播放下载：NCM 用播放接口替代下载接口，避免占用每日下载次数 */
   usePlaybackForDownload: boolean;
+  /** 优先复用播放缓存：同曲同音质已缓存时直接复制落盘，避免重复请求与占用次数 */
+  reusePlaybackCache: boolean;
+  /** 批量下载防设备冲突保护：连续网络下载之间加入平滑间隔，降低风控与设备冲突风险 */
+  antiConflictMode: boolean;
   /** 文件名模板，支持 {artist} {title} {album}；不含子目录 */
   fileTemplate: string;
   /** 文件智能分类：按规则分子文件夹 */

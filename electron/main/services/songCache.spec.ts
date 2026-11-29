@@ -153,4 +153,73 @@ describe("歌曲预载缓存生命周期", () => {
     await cache.fetchAsync("fourth", "netease", "https://music/fourth");
     expect(state.rows.has("pinned")).toBe(false);
   });
+
+  it("lookupEntry 返回文件大小与 MIME，文件为空时自动清理", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => audioResponse()),
+    );
+    const cache = await import("./songCache");
+    const cachedPath = await cache.fetchAsync("meta-key", "netease", "https://music/meta");
+    const entry = await cache.lookupEntry("meta-key");
+    expect(entry).toEqual({ path: cachedPath, mime: "audio/wav", size: 32 });
+
+    await fs.writeFile(cachedPath!, Buffer.alloc(0));
+    expect(await cache.lookupEntry("meta-key")).toBeNull();
+    expect(state.rows.has("meta-key")).toBe(false);
+  });
+
+  it("waitForInFlight 合并进行中的下载，且各自取消互不误伤", async () => {
+    let finish!: (response: Response) => void;
+    let signal!: AbortSignal;
+    const fetcher = vi.fn((_url: string, options: RequestInit) => {
+      signal = options.signal!;
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const cache = await import("./songCache");
+
+    const preload = cache.fetchAsync("shared-key", "netease", "https://music/shared", "preload");
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+
+    const downloadAbort = new AbortController();
+    const joined = cache.waitForInFlight("shared-key", downloadAbort.signal);
+
+    // 播放预载取消时，下载仍在等待，不能中断底层网络下载
+    cache.cancelPreload("preload");
+    expect(signal.aborted).toBe(false);
+
+    finish(audioResponse());
+    const [preloadResult, joinedEntry] = await Promise.all([preload, joined]);
+    expect(preloadResult).not.toBeNull();
+    expect(joinedEntry).toEqual({ path: preloadResult, mime: "audio/wav", size: 32 });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("waitForInFlight 被取消时立即返回 null 且不中断仍在进行的播放缓存", async () => {
+    let finish!: (response: Response) => void;
+    let signal!: AbortSignal;
+    const fetcher = vi.fn((_url: string, options: RequestInit) => {
+      signal = options.signal!;
+      return new Promise<Response>((resolve) => {
+        finish = resolve;
+      });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const cache = await import("./songCache");
+
+    const preload = cache.fetchAsync("keep-play", "netease", "https://music/keep", "preload");
+    await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1));
+
+    const downloadAbort = new AbortController();
+    const joined = cache.waitForInFlight("keep-play", downloadAbort.signal);
+    downloadAbort.abort();
+
+    expect(await joined).toBeNull();
+    expect(signal.aborted).toBe(false);
+    finish(audioResponse());
+    expect(await preload).not.toBeNull();
+  });
 });

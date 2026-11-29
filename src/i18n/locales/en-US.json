@@ -2432,6 +2432,14 @@
       "label": "Simulate Playback for Download",
       "description": "Use the playback link as the audio source when downloading"
     },
+    "downloadReusePlaybackCache": {
+      "label": "Reuse Playback Cache",
+      "description": "Copy matching cached playback audio directly to avoid redundant requests and quota usage"
+    },
+    "downloadAntiConflict": {
+      "label": "Batch Download Anti-Conflict Protection",
+      "description": "Add gentle spacing between batch downloads to avoid playback conflicts and rate limits"
+    },
     "downloadFileTemplate": {
       "label": "Filename Format",
       "description": "How downloaded files are named",

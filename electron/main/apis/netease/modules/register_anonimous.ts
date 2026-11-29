@@ -8,7 +8,7 @@
 
 import { createHash } from "node:crypto";
 import { createOption } from "../core/option";
-import { regenerateDeviceId, setAnonymousToken } from "../core/device";
+import { getDeviceId, setAnonymousToken } from "../core/device";
 import type { NeteaseModule } from "../core/types";
 
 const ID_XOR_KEY = "3go8&$8*3*3h0k(2)2";
@@ -24,7 +24,7 @@ const encodeId = (deviceId: string): string => {
 };
 
 const registerAnonimous: NeteaseModule = async (query, request) => {
-  const deviceId = regenerateDeviceId();
+  const deviceId = getDeviceId();
   const username = Buffer.from(`${deviceId} ${encodeId(deviceId)}`, "utf8").toString("base64");
   const data = { username };
 

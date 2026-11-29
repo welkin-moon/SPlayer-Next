@@ -86,7 +86,7 @@ export interface DownloadProgress {
 export type DownloadResolution = Required<Pick<DownloadRequest, "url">> &
   Pick<DownloadRequest, "declaredFormat" | "declaredSize" | "lyricText" | "ttmlText">;
 
-/** 主进程 → 渲染层的解析请求载荷（轮到下载但缺少 URL 时下发） */
+/** 主进程 → 渲染层的解析请求载荷（轮到下载但缺少 URL 或仅需补齐歌词时下发） */
 export type DownloadResolvePayload = Pick<
   DownloadRequest,
   | "taskId"
@@ -96,7 +96,10 @@ export type DownloadResolvePayload = Pick<
   | "coverUrl"
   | "usePlaybackForDownload"
   | "lyricFileFormat"
->;
+> & {
+  /** 已命中本地播放缓存时跳过音频地址解析，仅补齐歌词 */
+  skipAudioSource?: boolean;
+};
 
 /** 入队结果；ok 为 false 时 reason 说明原因 */
 export interface EnqueueResult {

@@ -2,6 +2,7 @@ import type { ResolvedQualityMeta, Track, TrackSource } from "@shared/types/play
 import type { Platform } from "@shared/types/platform";
 import { toPluginQuality, type QualityLevel } from "@/utils/quality";
 import { streamingSourceForTrack } from "@shared/utils/streamingSource";
+import { buildSongCacheKey } from "@shared/utils/songCacheKey";
 import { useSettingsStore } from "@/stores/settings";
 import { usePluginsStore } from "@/stores/plugins";
 import { useUserStore } from "@/stores/user";
@@ -131,26 +132,6 @@ export interface ResolveTrackSourceOptions {
  */
 const isOnlinePlatform = (source: TrackSource): source is Platform =>
   source === "netease" || source === "qqmusic" || source === "kugou" || source === "ytmusic";
-
-/**
- * 派生缓存键
- * netease / qqmusic 把音质档位并入键，使不同音质的同一首歌互不覆盖
- * @param track - 要解析的 track
- * @param songLevel - 在线歌曲音质档位
- * @returns 派生缓存键，如果该 track 不参与歌曲缓存则返回 null
- */
-const cacheKeyForTrack = (track: Track, songLevel: QualityLevel): string | null => {
-  if (track.source === "streaming" && track.serverId && track.originalId) {
-    return `s:${track.serverId}:${track.originalId}:${track.serverRevision ? `r${track.serverRevision}` : ""}`;
-  }
-  if (track.source === "kugou" && track.id) {
-    return `o:kugou:${track.id}:${track.extId ?? ""}:${songLevel}`;
-  }
-  if (isOnlinePlatform(track.source) && track.id) {
-    return `o:${track.source}:${track.id}:${songLevel}`;
-  }
-  return null;
-};
 
 /** 在线 URL 解析结果 */
 export type OnlineResolveResult =
@@ -476,7 +457,7 @@ export const resolveTrackSource = async (
       console.warn("[audio-source] download lookup failed:", err);
     }
   }
-  const cacheKey = cacheKeyForTrack(track, songLevel);
+  const cacheKey = buildSongCacheKey(track, songLevel);
   const cacheEnabled = settings.system.cache?.songCache?.enabled === true && cacheKey !== null;
   if (cacheEnabled) {
     const cached = await window.api.cache.song.lookup(cacheKey!);
