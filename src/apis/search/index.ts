@@ -77,3 +77,5 @@ export const searchPlaylists = (
   if (platform === "ytmusic") return ytmusic.playlists(keyword, offset, limit);
   return unsupported(platform, "playlists");
 };
+
+export * from "./aggregate";

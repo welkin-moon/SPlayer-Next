@@ -15,6 +15,7 @@ import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { formatTime } from "@/utils/time";
 import { formatFileSize } from "@/utils/format";
 import { isLosslessQuality, getQualityLabel } from "@/utils/quality";
+import { getTrackSourceLabel, getTrackUniqueKey } from "@/utils/trackIdentity";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
 import * as player from "@/core/player";
@@ -33,12 +34,14 @@ const props = withDefaults(
     showDuration?: boolean;
     /** 显示文件大小 */
     showSize?: boolean;
+    /** 显示单曲来源徽标（聚合或多源视图） */
+    showSource?: boolean;
     /** 是否启用排序交互 */
     enableSort?: boolean;
     /** 排序偏好作用域 */
     sortKey?: SongListSortKey;
-    /** 列表来源 */
-    source?: TrackSource;
+    /** 列表来源（聚合多源视图可传 "mixed"） */
+    source?: TrackSource | "mixed";
     /** 集合类型 */
     collectionType?: CollectionType;
     /** 集合 ID */
@@ -58,6 +61,7 @@ const props = withDefaults(
     showAlbum: true,
     showDuration: true,
     showSize: false,
+    showSource: false,
     enableSort: false,
     sortKey: undefined,
     source: "local",
@@ -89,6 +93,19 @@ const textCollator = new Intl.Collator(undefined, {
 
 /** 当前播放歌曲 ID */
 const playingId = computed(() => media.track?.id);
+
+/** 列表是否包含多个不同来源，用于自动展示来源徽标 */
+const hasMixedSources = computed(() => {
+  let first: TrackSource | undefined;
+  for (const item of props.items) {
+    if (first === undefined) first = item.source;
+    else if (item.source !== first) return true;
+  }
+  return false;
+});
+
+/** 是否展示单曲来源徽标 */
+const displaySourceBadge = computed(() => props.showSource || hasMixedSources.value);
 
 /**
  * 判断曲目的专辑是否可跳转详情
@@ -313,7 +330,7 @@ const onScroll = (event: Event): void => {
 
 /** 批量操作 */
 const batch = useMultiSelect(sortedItems, {
-  source: computed(() => props.source),
+  source: computed(() => (props.source === "mixed" ? undefined : props.source)),
   collectionType: computed(() => props.collectionType),
   collectionId: computed(() => props.collectionId),
   canRemove: computed(() => props.canRemove),
@@ -537,7 +554,7 @@ defineExpose({
         :item-fixed="!discLayout"
         :exact-item-heights="discItemHeights"
         :padding-bottom="isFloatingPlayerBar ? PLAYER_BAR_GAP : 80"
-        :get-item-key="(item: Track) => item.id"
+        :get-item-key="getTrackUniqueKey"
         height="100%"
         @scroll="onScroll"
         @reach-bottom="emit('reachBottom')"
@@ -907,6 +924,15 @@ defineExpose({
                       class="shrink-0"
                     >
                       <IconLucideCheck class="size-3" aria-hidden="true" />
+                    </STag>
+                    <STag
+                      v-if="displaySourceBadge"
+                      type="info"
+                      variant="soft"
+                      size="tiny"
+                      class="shrink-0"
+                    >
+                      {{ getTrackSourceLabel(item) }}
                     </STag>
                     <STag
                       v-if="item.quality && !settings.preset.hideQualityTag"
