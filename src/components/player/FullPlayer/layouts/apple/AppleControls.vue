@@ -81,7 +81,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
 </script>
 
 <template>
-  <div class="w-full flex flex-col gap-[1.6vh] text-[max(2vh,14px)]">
+  <div class="w-full flex flex-col gap-[clamp(6px,1.4vh,16px)] text-[clamp(13px,2vh,18px)]">
     <!-- 标题与歌手 -->
     <div class="flex items-center gap-3 leading-[1.25em]">
       <div class="flex-1 min-w-0">
@@ -234,13 +234,13 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
               : player.toggleShuffleMode()
         "
       >
-        <IconLucideHeartOff v-if="fmMode" class="size-[clamp(18px,2.4vh,30px)]" />
-        <IconSpHeartMode v-else-if="heartMode" class="size-[clamp(18px,2.4vh,30px)]" />
+        <IconLucideHeartOff v-if="fmMode" class="size-[clamp(16px,2.4vh,30px)]" />
+        <IconSpHeartMode v-else-if="heartMode" class="size-[clamp(16px,2.4vh,30px)]" />
         <IconSpAmShuffleActive
           v-else-if="shuffleMode === 'on'"
-          class="size-[clamp(26px,4vh,48px)]"
+          class="size-[clamp(18px,4vh,48px)]"
         />
-        <IconSpAmShuffle v-else class="size-[clamp(26px,4vh,48px)]" />
+        <IconSpAmShuffle v-else class="size-[clamp(18px,4vh,48px)]" />
       </SButton>
       <SButton
         type="cover"
@@ -251,7 +251,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         :disabled="!hasTrack || fmMode"
         @click="player.prevTrack()"
       >
-        <IconSpAmRewind class="size-[clamp(40px,6.4vh,80px)]" />
+        <IconSpAmRewind class="size-[clamp(24px,6.4vh,80px)]" />
       </SButton>
       <SButton
         type="cover"
@@ -262,8 +262,8 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         :disabled="!hasTrack && !isLoading"
         @click="player.togglePlay()"
       >
-        <SLoading v-if="isLoading" class="size-[clamp(28px,4.4vh,56px)]" />
-        <SIconSwap v-else :active="isPlaying" class="size-[clamp(28px,4.4vh,56px)]">
+        <SLoading v-if="isLoading" class="size-[clamp(20px,4.4vh,56px)]" />
+        <SIconSwap v-else :active="isPlaying" class="size-[clamp(20px,4.4vh,56px)]">
           <template #on><IconSpAmPause /></template>
           <template #off><IconSpAmPlay /></template>
         </SIconSwap>
@@ -277,7 +277,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         :disabled="!hasTrack"
         @click="player.nextTrack()"
       >
-        <IconSpAmForward class="size-[clamp(40px,6.4vh,80px)]" />
+        <IconSpAmForward class="size-[clamp(24px,6.4vh,80px)]" />
       </SButton>
       <SButton
         type="cover"
@@ -288,14 +288,14 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         :disabled="fmMode"
         @click="player.cycleRepeatMode()"
       >
-        <IconLucideInfinity v-if="fmMode" class="size-[clamp(18px,2.4vh,30px)]" />
-        <IconSpAmRepeatOne v-else-if="repeatMode === 'one'" class="size-[clamp(26px,4vh,48px)]" />
-        <IconSpAmRepeatActive v-else class="size-[clamp(26px,4vh,48px)]" />
+        <IconLucideInfinity v-if="fmMode" class="size-[clamp(16px,2.4vh,30px)]" />
+        <IconSpAmRepeatOne v-else-if="repeatMode === 'one'" class="size-[clamp(18px,4vh,48px)]" />
+        <IconSpAmRepeatActive v-else class="size-[clamp(18px,4vh,48px)]" />
       </SButton>
     </div>
     <!-- 音量 -->
     <div class="flex items-center gap-1 text-cover/50">
-      <IconSpAmSpeaker class="shrink-0 w-8 h-10" />
+      <IconSpAmSpeaker class="shrink-0 w-6 h-8 sm:w-8 sm:h-10" />
       <SSlider
         :model-value="volumePosition"
         :min="0"
@@ -308,7 +308,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         class="flex-1"
         @change="player.setVolume(volumePositionToGain($event))"
       />
-      <IconSpAmSpeakerMax class="shrink-0 w-[43px] h-10" />
+      <IconSpAmSpeakerMax class="shrink-0 w-8 h-8 sm:w-[43px] sm:h-10" />
     </div>
   </div>
   <PlaylistPickerDialog v-model:open="pickerOpen" :mode="pickerMode" :tracks="pickerTracks" />

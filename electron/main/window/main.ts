@@ -1,7 +1,15 @@
-import { app, BrowserWindow, dialog, shell } from "electron";
+import { app, BrowserWindow, dialog, screen, shell, type Display } from "electron";
 import { join } from "path";
 import { is } from "@electron-toolkit/utils";
 import { createWindow } from "./create";
+import {
+  clampBoundsToWorkArea,
+  computeAdaptiveMinSize,
+  DEFAULT_MAIN_HEIGHT,
+  DEFAULT_MAIN_WIDTH,
+  isBoundsOutOfWorkArea,
+  normalizeZoomFactor,
+} from "./bounds";
 import { initThumbar } from "@main/services/thumbar";
 import { enableTaskbarThumbnail } from "@main/services/thumbnail";
 import { initTray } from "@main/services/tray";
@@ -23,30 +31,98 @@ const isInternalNavigation = (url: string): boolean => {
 let mainWindow: BrowserWindow | null = null;
 let firstPaint: Promise<void> = Promise.resolve();
 let startupShown = false;
+let lastDisplayId: number | null = null;
+let cleanupDisplayListeners: (() => void) | null = null;
+
+/**
+ * 读取并规范化当前界面缩放系数
+ * @returns 限制在有效范围内的界面缩放系数
+ */
+const getUiZoomFactor = (): number =>
+  normalizeZoomFactor((store.get("system.uiZoom") ?? 100) / 100);
+
+/**
+ * 获取窗口当前所在显示器，最小化时回退到正常态矩形
+ * @param win - 目标窗口实例
+ * @returns 与窗口最匹配的显示器
+ */
+const getWindowDisplay = (win: BrowserWindow): Display => {
+  const bounds = win.isMinimized() ? win.getNormalBounds() : win.getBounds();
+  return screen.getDisplayMatching(bounds);
+};
+
+/**
+ * 按当前显示器工作区同步主窗口自适应最小尺寸，并在越界时修正窗口矩形
+ * @param win - 主窗口实例
+ * @param options - 是否在越界时修正窗口矩形
+ */
+const syncMainWindowBounds = (win: BrowserWindow, options: { clampBounds: boolean }): void => {
+  if (win.isDestroyed()) return;
+  const display = getWindowDisplay(win);
+  lastDisplayId = display.id;
+  const minSize = computeAdaptiveMinSize(display.workArea, { uiZoom: getUiZoomFactor() });
+  win.setMinimumSize(minSize.width, minSize.height);
+  if (!options.clampBounds) return;
+  if (win.isMinimized() || win.isMaximized() || win.isFullScreen()) return;
+  const bounds = win.getBounds();
+  if (!isBoundsOutOfWorkArea(bounds, display.workArea)) return;
+  win.setBounds(clampBoundsToWorkArea(bounds, display.workArea, minSize));
+};
 
 /**
  * 创建主窗口
+ * @returns 新创建的主窗口实例
  */
 export const createMainWindow = (): BrowserWindow => {
+  cleanupDisplayListeners?.();
+
   const remember = store.get("system.rememberWindowState") ?? true;
   /** 旧版窗口状态 */
   const legacyState = remember ? store.get("windowStates.main") : undefined;
 
   const borderlessWindow = store.get("system.borderlessWindow") ?? true;
+  const uiZoom = getUiZoomFactor();
+  const desiredWidth = legacyState?.width ?? DEFAULT_MAIN_WIDTH;
+  const desiredHeight = legacyState?.height ?? DEFAULT_MAIN_HEIGHT;
+  const legacyX = typeof legacyState?.x === "number" ? legacyState.x : undefined;
+  const legacyY = typeof legacyState?.y === "number" ? legacyState.y : undefined;
+  const targetDisplay =
+    legacyX !== undefined && legacyY !== undefined
+      ? screen.getDisplayMatching({
+          x: legacyX,
+          y: legacyY,
+          width: desiredWidth,
+          height: desiredHeight,
+        })
+      : screen.getPrimaryDisplay();
+  const minSize = computeAdaptiveMinSize(targetDisplay.workArea, { uiZoom });
+  const initialBounds = clampBoundsToWorkArea(
+    {
+      x: legacyX,
+      y: legacyY,
+      width: desiredWidth,
+      height: desiredHeight,
+    },
+    targetDisplay.workArea,
+    minSize,
+  );
+  lastDisplayId = targetDisplay.id;
 
   mainWindow = createWindow({
-    width: legacyState?.width ?? 1280,
-    height: legacyState?.height ?? 800,
-    x: legacyState?.x ?? undefined,
-    y: legacyState?.y ?? undefined,
+    width: initialBounds.width,
+    height: initialBounds.height,
+    minWidth: minSize.width,
+    minHeight: minSize.height,
+    x: initialBounds.x,
+    y: initialBounds.y,
     // 位置、尺寸与最大化状态
     ...(remember ? { name: "main-window", windowStatePersistence: true } : {}),
     frame: !borderlessWindow,
     webPreferences: {
       partition: MAIN_PARTITION,
       webgl: true,
-      // 首次绘制前不再调用 setZoomFactor，避免 Electron 隐藏窗口的 ready-to-show 回归。
-      zoomFactor: Math.max(0.5, Math.min(2, (store.get("system.uiZoom") ?? 100) / 100)),
+      // 首次绘制前不再调用 setZoomFactor，避免 Electron 隐藏窗口的 ready-to-show 回归
+      zoomFactor: uiZoom,
     },
   });
 
@@ -66,10 +142,42 @@ export const createMainWindow = (): BrowserWindow => {
     initThumbar(mainWindow!);
   });
 
+  const onDisplayChanged = (): void => {
+    const win = getMainWindow();
+    if (!win) return;
+    syncMainWindowBounds(win, { clampBounds: true });
+  };
+  screen.on("display-metrics-changed", onDisplayChanged);
+  screen.on("display-removed", onDisplayChanged);
+  cleanupDisplayListeners = () => {
+    screen.off("display-metrics-changed", onDisplayChanged);
+    screen.off("display-removed", onDisplayChanged);
+    cleanupDisplayListeners = null;
+  };
+
+  mainWindow.on("persisted-state-restored", () => {
+    const win = getMainWindow();
+    if (!win) return;
+    syncMainWindowBounds(win, { clampBounds: true });
+  });
+  mainWindow.on("moved", () => {
+    const win = getMainWindow();
+    if (!win || win.isMinimized() || win.isMaximized() || win.isFullScreen()) return;
+    const display = getWindowDisplay(win);
+    if (display.id === lastDisplayId) return;
+    // 跨屏移动后刷新最小尺寸并按需回拉，避免 Windows 高 DPI 下常规拖动触发 setBounds 漂移
+    syncMainWindowBounds(win, { clampBounds: true });
+  });
+
   mainWindow.on("show", () => setMainWindowVisible(!mainWindow!.isMinimized()));
   mainWindow.on("hide", () => setMainWindowVisible(false));
   mainWindow.on("minimize", () => setMainWindowVisible(false));
-  mainWindow.on("restore", () => setMainWindowVisible(mainWindow!.isVisible()));
+  mainWindow.on("restore", () => {
+    const win = getMainWindow();
+    if (!win) return;
+    setMainWindowVisible(win.isVisible());
+    syncMainWindowBounds(win, { clampBounds: true });
+  });
   mainWindow.webContents.on("render-process-gone", () => setPlayerExpanded(false));
   mainWindow.webContents.on("did-start-navigation", (_event, _url, inPlace, isMainFrame) => {
     if (isMainFrame && !inPlace) setPlayerExpanded(false);
@@ -144,6 +252,8 @@ export const createMainWindow = (): BrowserWindow => {
   });
 
   mainWindow.on("closed", () => {
+    cleanupDisplayListeners?.();
+    lastDisplayId = null;
     setMainWindowVisible(false);
     setPlayerExpanded(false);
     mainWindow = null;
@@ -227,13 +337,15 @@ export const hideMainWindow = (): void => {
   win.hide();
 };
 
-/** 应用界面缩放：百分比 → setZoomFactor（clamp 0.5~2.0） */
+/**
+ * 应用界面缩放（限制 0.5~2.0），并按新缩放刷新自适应最小窗口尺寸
+ */
 export const applyMainWindowZoom = (): void => {
   const win = getMainWindow();
   if (!win) return;
-  const percent = store.get("system.uiZoom") ?? 100;
-  const factor = Math.max(0.5, Math.min(2, percent / 100));
+  const factor = getUiZoomFactor();
   win.webContents.setZoomFactor(factor);
+  syncMainWindowBounds(win, { clampBounds: false });
 };
 
 /**
