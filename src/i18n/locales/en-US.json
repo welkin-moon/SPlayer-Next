@@ -401,6 +401,8 @@
   },
   "search": {
     "title": "Search",
+    "aggregate": "All",
+    "allSources": "All",
     "plugins": "Plugins",
     "pluginSource": "Select source",
     "titleSuffix": "search results",
@@ -408,6 +410,9 @@
     "noResults": "No matching results",
     "noResultsHint": "Try another keyword or switch the source",
     "errorTitle": "Search failed",
+    "allSourcesFailed": "All sources failed to load, please try again later",
+    "loadMore": "Load more",
+    "retryFailedSources": "Retry {sources}",
     "tabs": {
       "songs": "Songs",
       "albums": "Albums",
@@ -588,6 +593,7 @@
       "download": "Download Song",
       "deleteFile": "Delete File",
       "searchSame": "Search by Name",
+      "sourceAggregate": "Other Sources",
       "more": "More",
       "copyTitle": "Copy Title",
       "copyId": "Copy Song ID",
@@ -610,6 +616,26 @@
     },
     "toast": {
       "addedToNext": "Added to play next"
+    }
+  },
+  "sourceAggregate": {
+    "title": "All Sources",
+    "queryPlaceholder": "Enter keyword to search sources",
+    "refresh": "Search",
+    "searching": "Searching across sources",
+    "searchFailed": "Failed to search sources",
+    "empty": "No matching sources found",
+    "current": "Current",
+    "playAction": "Play",
+    "switchAction": "Switch",
+    "switchedToast": "Switched to {source}",
+    "playingToast": "Playing from {source}",
+    "switchFailed": "Failed to load source, original track kept",
+    "sourceUnavailable": "This source is no longer available",
+    "match": {
+      "exact": "Exact",
+      "high": "High",
+      "medium": "Similar"
     }
   },
   "quality": {

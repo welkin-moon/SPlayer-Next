@@ -44,6 +44,7 @@ import { extractColorFromUrl } from "@/utils/color";
 import { handleError, isSkippableError } from "@/utils/errors";
 import { ErrorCode } from "@shared/types/errors";
 import { shouldSkipKeywordTrack } from "@/utils/preset/skipKeywords";
+import { isSameTrackIdentity } from "@/utils/trackIdentity";
 import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
 
@@ -84,6 +85,8 @@ type LoadSourceResult =
 let loadToken = 0;
 /** loadTrack 竞态 token */
 let trackToken = 0;
+/** replaceTrackSource 竞态 token */
+let sourceSwitchToken = 0;
 /** 暂停操作代次，防止热重载覆盖期间的手动暂停 */
 let pauseToken = 0;
 let transitionInFlight = false;
@@ -1334,6 +1337,70 @@ export const playNow = async (item: Track, context?: PlaybackContext): Promise<v
   status.fmMode = false;
   status.playIndex = insertToQueue(item, undefined, context);
   await loadTrack(item, context);
+};
+
+/**
+ * 将队列中的目标曲目替换为指定候选音源并立即播放；仅在当前切换仍为活跃所有者且加载成功后提交已丰富元数据
+ * @param target - 原曲目
+ * @param replacement - 替换后的候选曲目
+ * @param context - 播放来源上下文
+ * @returns 是否成功加载并切换音源
+ */
+export const replaceTrackSource = async (
+  target: Track,
+  replacement: Track,
+  context?: PlaybackContext,
+): Promise<boolean> => {
+  const status = useStatusStore();
+  const media = useMediaStore();
+  const currentEntry =
+    status.playIndex >= 0 && status.playIndex < queue.queueEntries.value.length
+      ? queue.queueEntries.value[status.playIndex]
+      : undefined;
+  const targetEntry =
+    currentEntry && isSameTrackIdentity(currentEntry.track, target)
+      ? currentEntry
+      : queue.queueEntries.value.find((entry) => isSameTrackIdentity(entry.track, target));
+
+  const previousFmMode = status.fmMode;
+  const nextContext = context ?? targetEntry?.context;
+  const mySwitchToken = ++sourceSwitchToken;
+  const beforeTrackToken = trackToken;
+  status.fmMode = false;
+
+  let threw = false;
+  try {
+    await loadTrack(replacement, nextContext);
+  } catch {
+    threw = true;
+  }
+
+  const isStillSwitchOwner = mySwitchToken === sourceSwitchToken;
+  const tokenAdvancedByUs = trackToken === beforeTrackToken + 1;
+  const tokenUnchanged = trackToken === beforeTrackToken;
+  const succeeded =
+    !threw &&
+    isStillSwitchOwner &&
+    tokenAdvancedByUs &&
+    Boolean(status.currentSource && isSameTrackIdentity(media.track, replacement));
+
+  if (!succeeded) {
+    if (isStillSwitchOwner && (tokenAdvancedByUs || tokenUnchanged)) {
+      status.fmMode = previousFmMode;
+    }
+    return false;
+  }
+
+  const committedTrack =
+    media.track && isSameTrackIdentity(media.track, replacement) ? media.track : replacement;
+  const exactIdx = targetEntry ? queue.queueEntries.value.indexOf(targetEntry) : -1;
+  if (exactIdx !== -1) {
+    queue.updateQueueItem(exactIdx, committedTrack, nextContext);
+    status.playIndex = exactIdx;
+  } else {
+    status.playIndex = insertToQueue(committedTrack, undefined, nextContext);
+  }
+  return true;
 };
 
 /**

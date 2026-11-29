@@ -24,6 +24,7 @@ import IconTrash2 from "~icons/lucide/trash-2";
 import IconListMinus from "~icons/lucide/list-minus";
 import IconCloudOff from "~icons/lucide/cloud-off";
 import IconSearch from "~icons/lucide/search";
+import IconLayers from "~icons/lucide/layers";
 import IconMessageCircle from "~icons/lucide/message-circle";
 import IconMoreHorizontal from "~icons/lucide/more-horizontal";
 import IconPuzzle from "~icons/lucide/puzzle";
@@ -160,6 +161,11 @@ export const useTrackMenu = (
         separator: true,
       },
       {
+        key: "sourceAggregate",
+        label: t("songList.context.sourceAggregate"),
+        icon: markRaw(IconLayers),
+      },
+      {
         key: "comments",
         label: t("comments.name"),
         icon: markRaw(IconMessageCircle),
@@ -291,6 +297,9 @@ export const useTrackMenu = (
               : {}),
           },
         });
+        break;
+      case "sourceAggregate":
+        status.showSourceAggregate(current);
         break;
       case "comments":
         status.showComments(current);

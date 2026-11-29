@@ -72,3 +72,5 @@ export const searchPlaylists = (
   if (platform === "kugou") return kugou.playlists(keyword, offset, limit);
   return unsupported(platform, "playlists");
 };
+
+export * from "./aggregate";

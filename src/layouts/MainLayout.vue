@@ -225,6 +225,8 @@ const playerBarInnerClass = computed(() => {
   <UpdateDialog />
   <!-- 评论弹窗 -->
   <MusicCommentsDialog />
+  <!-- 聚合音源弹窗 -->
+  <SourceAggregateDialog />
   <!-- 输出信息弹窗 -->
   <AudioInfoDialog />
 </template>

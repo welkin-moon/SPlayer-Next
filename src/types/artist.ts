@@ -12,6 +12,8 @@ export interface CoverItem {
   subtitle?: string;
   /** 歌曲数量 */
   trackCount: number;
+  /** 数据来源（聚合搜索等跨平台视图透传） */
+  source?: TrackSource;
 }
 
 /** 歌手详情 */

@@ -2,6 +2,7 @@
 import type { CoverItem } from "@/types/artist";
 import artistFallback from "@/assets/images/artist.jpg";
 import { captureCover } from "@/services/coverTransition";
+import { getCoverSourceLabel } from "@/utils/trackIdentity";
 
 export interface CoverCardProps {
   /** 卡片数据 */
@@ -12,16 +13,27 @@ export interface CoverCardProps {
   rounded?: string;
   /** 封面占位图 */
   fallback?: string;
+  /** 是否显示来源徽标 */
+  showSource?: boolean;
 }
 
 const props = withDefaults(defineProps<CoverCardProps>(), {
   type: "default",
   rounded: "rounded-xl",
+  showSource: false,
 });
 
 const emit = defineEmits<{ click: [] }>();
 /** 稳定的封面标识：页面重新挂载后仍能匹配，不能用组件实例 ID */
-const coverKey = computed(() => `${props.type}:${props.item.id}`);
+const coverKey = computed(() =>
+  props.item.source
+    ? `${props.type}:${props.item.source}:${props.item.id}`
+    : `${props.type}:${props.item.id}`,
+);
+/** 来源短标签 */
+const sourceLabel = computed(() =>
+  props.showSource ? getCoverSourceLabel(props.item.source) : "",
+);
 
 /** 记录封面后分发点击，由实际目标路由决定是否启用共享过渡 */
 const handleClick = (): void => {
@@ -49,6 +61,13 @@ const actualFallback = computed(() => (props.type === "artist" ? artistFallback 
         class="cover-card-image w-full aspect-square transition-[transform,filter] duration-300 ease-out group-hover:scale-108 group-hover:brightness-80"
         :class="coverRounded"
       />
+      <!-- 来源徽标 -->
+      <span
+        v-if="sourceLabel"
+        class="absolute left-2 top-2 px-1.5 py-0.5 rounded-md text-[10px] leading-tight font-medium bg-black/55 text-white backdrop-blur-sm pointer-events-none"
+      >
+        {{ sourceLabel }}
+      </span>
       <!-- 播放按钮 -->
       <div
         data-cover-action

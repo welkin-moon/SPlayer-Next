@@ -60,6 +60,11 @@ const {
 const showComments = (): void => {
   if (displayTrack.value) status.showComments(displayTrack.value);
 };
+
+/** 打开当前歌曲的聚合音源切换弹窗 */
+const showSourceAggregate = (): void => {
+  if (displayTrack.value) status.showSourceAggregate(displayTrack.value);
+};
 </script>
 
 <template>
@@ -99,6 +104,17 @@ const showComments = (): void => {
         @click="showComments"
       >
         <template #icon><IconLucideMessageCircle /></template>
+      </SButton>
+      <SButton
+        type="cover"
+        variant="ghost"
+        size="large"
+        circle
+        :disabled="!hasTrack"
+        :title="t('songList.context.sourceAggregate')"
+        @click="showSourceAggregate"
+      >
+        <template #icon><IconLucideLayers /></template>
       </SButton>
       <SButton
         v-if="displayTrack?.source === 'local' || displayTrack?.source === 'netease'"

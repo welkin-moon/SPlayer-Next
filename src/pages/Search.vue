@@ -4,7 +4,19 @@ defineOptions({ name: "SearchPage" });
 import type { PlaybackContext, Track } from "@shared/types/player";
 import { ALL_PLATFORMS, PLATFORM_SHORT_NAME, type Platform } from "@shared/types/platform";
 import type { CoverItem } from "@/types/artist";
-import { searchSongs, searchAlbums, searchArtists, searchPlaylists } from "@/apis/search";
+import {
+  searchSongs,
+  searchAlbums,
+  searchArtists,
+  searchPlaylists,
+  searchAggregateSongs,
+  searchAggregateCovers,
+  collectSearchablePluginSources,
+  filterAggregateTracks,
+  filterAggregateCovers,
+  type AggregateSearchResult,
+} from "@/apis/search";
+import { getCoverUniqueKey, getTrackSourceKey, getTrackUniqueKey } from "@/utils/trackIdentity";
 import { useStatusStore } from "@/stores/status";
 import { usePluginsStore } from "@/stores/plugins";
 import { navigateToAlbum, navigateToArtist, navigateToPlaylist } from "@/utils/navigate";
@@ -20,6 +32,7 @@ type TabKey = "songs" | "albums" | "artists" | "playlists";
 const TAB_KEYS: readonly TabKey[] = ["songs", "albums", "artists", "playlists"];
 
 const PAGE_SIZE = 50;
+const AGGREGATE_PAGE_SIZE = 20;
 
 /** 当前生效的 tab */
 const activeTab = ref<TabKey>("songs");
@@ -34,37 +47,29 @@ const tabs = computed(() => [
   { key: "playlists", label: t("search.tabs.playlists") },
 ]);
 
+const pluginSources = computed(() =>
+  collectSearchablePluginSources(plugins.list).map((item) => ({
+    ...item,
+    value: JSON.stringify([item.pluginId, item.source]),
+  })),
+);
+
+/** 当前可用于聚合歌曲搜索的有效来源键集合 */
+const validAggregateSongKeys = computed(
+  () => new Set<string>([...ALL_PLATFORMS, ...pluginSources.value.map((item) => item.key)]),
+);
+
 const platformTabs = computed(() => [
+  { key: "all", label: t("search.aggregate") },
   ...ALL_PLATFORMS.map((key) => ({ key, label: PLATFORM_SHORT_NAME[key] })),
   ...(pluginSources.value.length ? [{ key: "plugin", label: t("search.plugins") }] : []),
 ]);
-const pluginSources = computed(() => {
-  const sources = plugins.list.flatMap((info) => {
-    if (!info.enabled || info.status.state !== "ready") return [];
-    return Object.entries(info.status.sources)
-      .filter(([, capability]) => capability.actions.includes("musicSearch"))
-      .map(([source, capability]) => ({
-        value: JSON.stringify([info.manifest.id, source]),
-        label:
-          capability.name === info.manifest.name
-            ? capability.name
-            : `${capability.name} · ${info.manifest.name}`,
-        pluginId: info.manifest.id,
-        source,
-      }));
-  });
-  const labelCounts = new Map<string, number>();
-  for (const source of sources) {
-    labelCounts.set(source.label, (labelCounts.get(source.label) ?? 0) + 1);
-  }
-  return sources.map((source) => ({
-    ...source,
-    label:
-      labelCounts.get(source.label)! > 1
-        ? `${source.label} (${source.pluginId}/${source.source})`
-        : source.label,
-  }));
-});
+
+/** 按标签数量动态计算平台分段栏宽度，避免 5~6 个平台标签拥挤或裁切 */
+const platformTabsStyle = computed(() => ({
+  width: `${platformTabs.value.length * 60 + 8}px`,
+}));
+
 const pluginSelection = computed(() =>
   typeof route.query.plugin === "string" && typeof route.query.source === "string"
     ? { pluginId: route.query.plugin, source: route.query.source }
@@ -80,10 +85,22 @@ const isPluginTab = computed(
     pluginSources.value.length > 0 &&
     (route.query.platform === "plugin" || !!pluginSelection.value),
 );
-const selectedPlatform = computed(() => (isPluginTab.value ? "plugin" : status.searchPlatform));
-const searchSource = computed(() =>
-  isPluginTab.value ? selectedSource.value || "plugin" : status.searchPlatform,
+const isAggregateTab = computed(
+  () =>
+    !isPluginTab.value &&
+    (route.query.platform === "all" ||
+      (route.query.platform === undefined && status.searchAggregate)),
 );
+const selectedPlatform = computed(() => {
+  if (isPluginTab.value) return "plugin";
+  if (isAggregateTab.value) return "all";
+  return status.searchPlatform;
+});
+const searchSource = computed(() => {
+  if (isPluginTab.value) return selectedSource.value || "plugin";
+  if (isAggregateTab.value) return "all";
+  return status.searchPlatform;
+});
 const pluginAvailable = computed(
   () =>
     !isPluginTab.value ||
@@ -98,6 +115,17 @@ const sourceOptions = computed(() => {
   return options;
 });
 
+/** 聚合模式下单个来源的完整分页与状态记录 */
+interface AggregateSourceRecord {
+  key: string;
+  label: string;
+  offset: number;
+  page: number;
+  total: number;
+  hasMore: boolean;
+  error?: string;
+}
+
 interface TabState<T> {
   items: T[];
   total: number;
@@ -106,6 +134,9 @@ interface TabState<T> {
   loaded: boolean;
   loading: boolean;
   loadingMore: boolean;
+  sourceRecords: AggregateSourceRecord[];
+  sourceFilter: string;
+  seenKeys: Set<string>;
 }
 
 /**
@@ -120,6 +151,9 @@ const createState = <T,>(): TabState<T> => ({
   loaded: false,
   loading: false,
   loadingMore: false,
+  sourceRecords: [],
+  sourceFilter: "all",
+  seenKeys: new Set<string>(),
 });
 
 const states = {
@@ -141,11 +175,123 @@ const fetchers = {
 } as const;
 
 /**
+ * 从聚合来源记录中提取游标与总数映射以传递给聚合搜索引擎
+ * @param records - 当前来源记录列表
+ * @returns offsets、pages 与 sourceTotals 映射
+ */
+const extractSourceCursors = (records: readonly AggregateSourceRecord[]) => {
+  const offsets: Record<string, number> = {};
+  const pages: Record<string, number> = {};
+  const sourceTotals: Record<string, number> = {};
+  for (const record of records) {
+    offsets[record.key] = record.offset;
+    pages[record.key] = record.page;
+    sourceTotals[record.key] = record.total;
+  }
+  return { offsets, pages, sourceTotals };
+};
+
+/**
+ * 合并聚合分页请求返回的新旧来源记录，瞬时分页失败时保留原游标与 hasMore 以便重试
+ * @param prev - 已有来源记录
+ * @param result - 聚合搜索结果
+ * @param isAppend - 是否为追加分页请求
+ * @param validKeys - 可选的当前有效来源键过滤集合
+ * @returns 合并后的来源记录列表
+ */
+const mergeSourceRecords = (
+  prev: readonly AggregateSourceRecord[],
+  result: Pick<
+    AggregateSearchResult<unknown>,
+    "sources" | "nextOffsets" | "nextPages" | "sourceTotals"
+  >,
+  isAppend: boolean,
+  validKeys?: ReadonlySet<string>,
+): AggregateSourceRecord[] => {
+  const incomingList = validKeys
+    ? result.sources.filter((item) => validKeys.has(item.key))
+    : result.sources;
+  const incomingMap = new Map(incomingList.map((item) => [item.key, item]));
+
+  const buildRecord = (
+    src: AggregateSearchResult<unknown>["sources"][number],
+    existing?: AggregateSourceRecord,
+  ): AggregateSourceRecord => {
+    if (src.error && isAppend && existing) {
+      return {
+        ...existing,
+        offset: result.nextOffsets[src.key] ?? existing.offset,
+        page: result.nextPages[src.key] ?? existing.page,
+        error: src.error,
+      };
+    }
+    return {
+      key: src.key,
+      label: src.label,
+      offset: result.nextOffsets[src.key] ?? existing?.offset ?? 0,
+      page: result.nextPages[src.key] ?? existing?.page ?? 1,
+      total: result.sourceTotals[src.key] ?? src.total,
+      hasMore: src.hasMore,
+      error: src.error,
+    };
+  };
+
+  if (!isAppend || prev.length === 0) {
+    return incomingList.map((src) => buildRecord(src));
+  }
+
+  const merged: AggregateSourceRecord[] = [];
+  for (const existing of prev) {
+    if (validKeys && !validKeys.has(existing.key)) continue;
+    const next = incomingMap.get(existing.key);
+    if (!next) {
+      merged.push(existing);
+      continue;
+    }
+    incomingMap.delete(existing.key);
+    merged.push(buildRecord(next, existing));
+  }
+  for (const extra of incomingMap.values()) {
+    merged.push(buildRecord(extra));
+  }
+  return merged;
+};
+
+/**
+ * 借助复用去重集合向已有列表追加新结果
+ * @param existing - 已有结果
+ * @param incoming - 新增结果
+ * @param seenKeys - 复用的唯一键集合
+ * @param getKey - 唯一键提取函数
+ * @returns 去重后的完整列表
+ */
+const appendWithSeen = <T,>(
+  existing: readonly T[],
+  incoming: readonly T[],
+  seenKeys: Set<string>,
+  getKey: (item: T) => string,
+): T[] => {
+  const out = [...existing];
+  for (const item of incoming) {
+    const key = getKey(item);
+    if (seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    out.push(item);
+  }
+  return out;
+};
+
+/**
  * 读取指定搜索分类并忽略已过期的请求结果
  * @param tab - 搜索分类
  * @param append - 是否追加下一页
+ * @param retrySourceKeys - 可选的错误源重试键集合（仅重试失败来源）
  */
-const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
+const fetchTab = async (
+  tab: TabKey,
+  append: boolean,
+  retrySourceKeys?: ReadonlySet<string>,
+): Promise<void> => {
   if (!keyword.value) return;
   const state = states[tab];
   if (isPluginTab.value && (!pluginSelection.value || tab !== "songs")) {
@@ -159,7 +305,8 @@ const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
   }
   const generation = searchGeneration;
   if (append) {
-    if (!state.loaded || state.loadingMore || !state.hasMore) return;
+    if (!state.loaded || state.loadingMore) return;
+    if (!retrySourceKeys && !state.hasMore) return;
     state.loadingMore = true;
   } else {
     if (state.loading) return;
@@ -167,8 +314,88 @@ const fetchTab = async (tab: TabKey, append: boolean): Promise<void> => {
   }
   error.value = "";
   try {
-    const offset = append ? state.items.length : 0;
+    if (isAggregateTab.value) {
+      let onlySourceKeys: Set<string> | undefined;
+      if (retrySourceKeys) {
+        const erroredEligible = state.sourceRecords.filter(
+          (src) => retrySourceKeys.has(src.key) && Boolean(src.error),
+        );
+        onlySourceKeys = new Set(erroredEligible.map((src) => src.key));
+        if (onlySourceKeys.size === 0) return;
+      } else if (append) {
+        const filterKey = state.sourceFilter;
+        const eligible = state.sourceRecords.filter((src) => {
+          if (filterKey !== "all" && src.key !== filterKey) return false;
+          return src.hasMore && !src.error;
+        });
+        onlySourceKeys = new Set(eligible.map((src) => src.key));
+        if (onlySourceKeys.size === 0) {
+          if (filterKey === "all") state.hasMore = false;
+          return;
+        }
+      }
+
+      const cursors = append
+        ? extractSourceCursors(state.sourceRecords)
+        : { offsets: {}, pages: {}, sourceTotals: {} };
+
+      const aggResult =
+        tab === "songs"
+          ? await searchAggregateSongs(keyword.value, AGGREGATE_PAGE_SIZE, {
+              ...cursors,
+              onlySourceKeys,
+              pluginSources: pluginSources.value,
+            })
+          : await searchAggregateCovers(tab, keyword.value, AGGREGATE_PAGE_SIZE, {
+              ...cursors,
+              onlySourceKeys,
+            });
+      if (generation !== searchGeneration) return;
+
+      const validKeys = tab === "songs" ? validAggregateSongKeys.value : undefined;
+      const filteredIncoming = validKeys
+        ? (aggResult.items as Track[]).filter((item) => validKeys.has(getTrackSourceKey(item)))
+        : aggResult.items;
+      const items = filteredIncoming.map((item) => markRaw(item));
+      const mergedRecords = mergeSourceRecords(state.sourceRecords, aggResult, append, validKeys);
+
+      const allFailed =
+        !append &&
+        mergedRecords.length > 0 &&
+        mergedRecords.every((src) => Boolean(src.error)) &&
+        items.length === 0;
+      if (allFailed) {
+        if (activeTab.value === tab) error.value = t("search.allSourcesFailed");
+        return;
+      }
+
+      if (!append) state.seenKeys.clear();
+      if (tab === "songs") {
+        const songState = states.songs;
+        songState.items = appendWithSeen(
+          append ? songState.items : [],
+          items as Track[],
+          songState.seenKeys,
+          getTrackUniqueKey,
+        );
+      } else {
+        const coverState = states[tab];
+        coverState.items = appendWithSeen(
+          append ? coverState.items : [],
+          items as CoverItem[],
+          coverState.seenKeys,
+          getCoverUniqueKey,
+        );
+      }
+      state.sourceRecords = mergedRecords;
+      state.total = mergedRecords.reduce((sum, src) => sum + src.total, 0);
+      state.hasMore = mergedRecords.some((src) => src.hasMore && !src.error);
+      state.loaded = true;
+      return;
+    }
+
     const page = append ? state.page + 1 : 1;
+    const offset = append ? state.items.length : 0;
     const selection = isPluginTab.value ? pluginSelection.value : null;
     const result = selection
       ? await window.api.plugins.search({
@@ -216,9 +443,40 @@ const resetStates = (): void => {
     states[tab].loaded = false;
     states[tab].loading = false;
     states[tab].loadingMore = false;
+    states[tab].sourceRecords = [];
+    states[tab].sourceFilter = "all";
+    states[tab].seenKeys.clear();
   });
   error.value = "";
 };
+
+onBeforeUnmount(() => {
+  searchGeneration++;
+});
+
+/** 聚合模式下若插件被禁用或卸载，同步清理该来源的曲目、游标、去重集合与筛选状态 */
+watch(validAggregateSongKeys, (validKeys) => {
+  if (!isAggregateTab.value) return;
+  const songState = states.songs;
+  if (songState.sourceRecords.length === 0 && songState.items.length === 0) return;
+
+  const nextRecords = songState.sourceRecords.filter((src) => validKeys.has(src.key));
+  const nextItems = songState.items.filter((item) => validKeys.has(getTrackSourceKey(item)));
+  if (
+    nextRecords.length === songState.sourceRecords.length &&
+    nextItems.length === songState.items.length
+  ) {
+    return;
+  }
+  songState.sourceRecords = nextRecords;
+  songState.items = nextItems;
+  songState.seenKeys = new Set(nextItems.map(getTrackUniqueKey));
+  songState.total = nextRecords.reduce((sum, src) => sum + src.total, 0);
+  if (songState.sourceFilter !== "all" && !validKeys.has(songState.sourceFilter)) {
+    songState.sourceFilter = "all";
+  }
+  songState.hasMore = nextRecords.some((src) => src.hasMore && !src.error);
+});
 
 let lastLoadedKeyword = "";
 let lastLoadedSource = "";
@@ -265,10 +523,23 @@ const onTabSwitch = (key: string): void => {
 };
 
 /**
- * 切换内置平台或插件搜索入口
- * @param key - 平台标识或插件入口
+ * 切换聚合、内置平台或插件搜索入口
+ * @param key - 平台标识、"all" 或 "plugin"
  */
 const onPlatformSwitch = (key: string): void => {
+  if (key === "all") {
+    status.searchAggregate = true;
+    router.replace({
+      query: {
+        ...route.query,
+        platform: "all",
+        plugin: undefined,
+        source: undefined,
+      },
+    });
+    return;
+  }
+  status.searchAggregate = false;
   const source =
     key === "plugin"
       ? (pluginSources.value.find((item) => item.value === selectedSource.value) ??
@@ -292,6 +563,7 @@ const onPlatformSwitch = (key: string): void => {
 const onPluginSourceSwitch = (key: string | number | boolean): void => {
   const source = pluginSources.value.find((item) => item.value === key);
   if (!source) return;
+  status.searchAggregate = false;
   router.replace({
     query: {
       ...route.query,
@@ -302,16 +574,116 @@ const onPluginSourceSwitch = (key: string | number | boolean): void => {
   });
 };
 
+/**
+ * 切换聚合结果的客户端来源筛选
+ * @param key - 来源键或 "all"
+ */
+const onAggregateFilterSelect = (key: string): void => {
+  states[activeTab.value].sourceFilter = key;
+};
+
 /** 失败后重试加载当前 tab */
 const onRetry = (): void => {
   error.value = "";
   fetchTab(activeTab.value, false);
 };
 
+/**
+ * 重试当前视图中处于错误状态的聚合来源
+ */
+const onRetryErroredSources = (): void => {
+  const tab = activeTab.value;
+  const keys = new Set(activeErroredSources.value.map((src) => src.key));
+  if (keys.size === 0) return;
+  fetchTab(tab, true, keys);
+};
+
+/**
+ * 在空态下手动触发当前筛选来源的下一页加载（严格遵循 hasMore 守卫）
+ */
+const onLoadMoreActive = (): void => {
+  if (!canLoadMoreActive.value) return;
+  fetchTab(activeTab.value, true);
+};
+
 /** 滚动触底加载下一页 */
 const onReachBottom = (tab: TabKey): void => {
   fetchTab(tab, true);
 };
+
+/** 当前分类的来源记录列表（聚合模式） */
+const activeSources = computed(() => states[activeTab.value].sourceRecords);
+
+/** 当前分类激活的来源筛选键 */
+const activeSourceFilter = computed(() => states[activeTab.value].sourceFilter);
+
+/** 当前视图范围内处于错误状态的来源（支持在已有第一页数据时仍可重试） */
+const activeErroredSources = computed(() => {
+  const filterKey = activeSourceFilter.value;
+  return activeSources.value.filter(
+    (src) => Boolean(src.error) && (filterKey === "all" || src.key === filterKey),
+  );
+});
+
+/** 当前分类按实际去重后条目统计的各来源计数 */
+const activeSourceCounts = computed(() => {
+  const counts = new Map<string, number>();
+  if (activeTab.value === "songs") {
+    for (const item of states.songs.items) {
+      const key = getTrackSourceKey(item);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+  } else {
+    for (const item of states[activeTab.value].items) {
+      if (!item.source) continue;
+      counts.set(item.source, (counts.get(item.source) ?? 0) + 1);
+    }
+  }
+  return counts;
+});
+
+/** 当前筛选芯片对应的来源状态（非 all 时） */
+const activeFilteredSourceStatus = computed(() => {
+  const key = activeSourceFilter.value;
+  if (key === "all") return null;
+  return activeSources.value.find((src) => src.key === key) ?? null;
+});
+
+/** 经过前端来源筛选后的单曲列表 */
+const displayedSongs = computed(() =>
+  isAggregateTab.value
+    ? filterAggregateTracks(states.songs.items, states.songs.sourceFilter)
+    : states.songs.items,
+);
+
+/** 经过前端来源筛选后的专辑列表 */
+const displayedAlbums = computed(() =>
+  isAggregateTab.value
+    ? filterAggregateCovers(states.albums.items, states.albums.sourceFilter)
+    : states.albums.items,
+);
+
+/** 经过前端来源筛选后的歌手列表 */
+const displayedArtists = computed(() =>
+  isAggregateTab.value
+    ? filterAggregateCovers(states.artists.items, states.artists.sourceFilter)
+    : states.artists.items,
+);
+
+/** 经过前端来源筛选后的歌单列表 */
+const displayedPlaylists = computed(() =>
+  isAggregateTab.value
+    ? filterAggregateCovers(states.playlists.items, states.playlists.sourceFilter)
+    : states.playlists.items,
+);
+
+/** 当前 tab 展示中的条目数 */
+const activeDisplayedCount = computed(() => {
+  if (activeTab.value === "songs") return displayedSongs.value.length;
+  if (activeTab.value === "albums") return displayedAlbums.value.length;
+  if (activeTab.value === "artists") return displayedArtists.value.length;
+  return displayedPlaylists.value.length;
+});
 
 /** 当前 tab 首屏加载中 */
 const isInitialLoading = computed(() => {
@@ -322,12 +694,21 @@ const isInitialLoading = computed(() => {
 /** 当前 tab 已加载且为空 */
 const isEmptyResult = computed(() => {
   const state = states[activeTab.value];
-  return state.loaded && state.items.length === 0;
+  return state.loaded && activeDisplayedCount.value === 0;
+});
+
+/** 当前来源筛选下是否允许继续触底加载 */
+const canLoadMoreActive = computed(() => {
+  const state = states[activeTab.value];
+  if (!isAggregateTab.value) return state.hasMore;
+  if (state.sourceFilter === "all") return state.hasMore;
+  const matched = state.sourceRecords.find((src) => src.key === state.sourceFilter);
+  return Boolean(matched?.hasMore && !matched.error);
 });
 
 /** 搜索页播放来源上下文 */
 const playbackContext = computed<PlaybackContext>(() => ({
-  provider: isPluginTab.value ? "plugin" : status.searchPlatform,
+  provider: isPluginTab.value ? "plugin" : isAggregateTab.value ? undefined : status.searchPlatform,
   originId: `search:${searchSource.value}:${keyword.value}`,
   originType: "page",
   originName: keyword.value ? `${t("search.title")}: ${keyword.value}` : t("search.title"),
@@ -354,7 +735,7 @@ const playbackContext = computed<PlaybackContext>(() => ({
         <div class="shrink-0 flex items-center">
           <div
             class="transition-[width] duration-200 ease-out motion-reduce:transition-none"
-            :class="pluginSources.length ? 'w-56' : 'w-40'"
+            :style="platformTabsStyle"
           >
             <STabs
               :model-value="selectedPlatform"
@@ -380,6 +761,61 @@ const playbackContext = computed<PlaybackContext>(() => ({
         </div>
       </div>
       <STabs :model-value="activeTab" :tabs="tabs" @update:model-value="onTabSwitch" />
+      <!-- 聚合来源筛选条 -->
+      <div
+        v-if="isAggregateTab && keyword && activeSources.length > 0"
+        class="mt-2.5 flex flex-wrap items-center gap-1.5"
+      >
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 rounded-full border-0 px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer"
+          :class="
+            activeSourceFilter === 'all'
+              ? 'bg-primary text-on-primary'
+              : 'bg-on-surface/8 text-on-surface-variant hover:bg-on-surface/14'
+          "
+          @click="onAggregateFilterSelect('all')"
+        >
+          <span>{{ t("search.allSources") }}</span>
+          <span class="opacity-75 tabular-nums">{{ states[activeTab].items.length }}</span>
+        </button>
+        <button
+          v-for="src in activeSources"
+          :key="src.key"
+          type="button"
+          :title="src.error || undefined"
+          class="inline-flex items-center gap-1 rounded-full border-0 px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer"
+          :class="
+            activeSourceFilter === src.key
+              ? 'bg-primary text-on-primary'
+              : src.error
+                ? 'bg-red-500/10 text-red-500/85 hover:bg-red-500/15'
+                : 'bg-on-surface/8 text-on-surface-variant hover:bg-on-surface/14'
+          "
+          @click="onAggregateFilterSelect(src.key)"
+        >
+          <span>{{ src.label }}</span>
+          <IconLucideTriangleAlert v-if="src.error" class="size-3 shrink-0" />
+          <span v-else class="opacity-75 tabular-nums">
+            {{ activeSourceCounts.get(src.key) ?? 0 }}
+          </span>
+        </button>
+        <!-- 部分来源失败时的行内重试入口（即使第一页已有结果也可见） -->
+        <SButton
+          v-if="activeErroredSources.length > 0 && !isEmptyResult"
+          variant="text"
+          size="tiny"
+          :loading="states[activeTab].loadingMore"
+          @click="onRetryErroredSources"
+        >
+          <template #icon><IconLucideRotateCw class="size-3" /></template>
+          {{
+            t("search.retryFailedSources", {
+              sources: activeErroredSources.map((src) => src.label).join(" / "),
+            })
+          }}
+        </SButton>
+      </div>
     </div>
     <!-- 空关键词 -->
     <div v-if="!keyword" class="flex-1 flex items-center justify-center">
@@ -418,63 +854,104 @@ const playbackContext = computed<PlaybackContext>(() => ({
     </div>
     <!-- 无结果 -->
     <div v-else-if="isEmptyResult" class="flex-1 flex items-center justify-center">
-      <div class="text-center text-on-surface-variant/60">
-        <IconLucideSearchX class="size-14 mx-auto mb-4 opacity-30" />
-        <div class="text-sm mb-1">{{ t("search.noResults") }}</div>
-        <div class="text-xs opacity-70">{{ t("search.noResultsHint") }}</div>
+      <div class="text-center text-on-surface-variant/60 flex flex-col items-center">
+        <IconLucideTriangleAlert
+          v-if="activeFilteredSourceStatus?.error"
+          class="size-14 mx-auto mb-4 text-red-500/50"
+        />
+        <IconLucideSearchX v-else class="size-14 mx-auto mb-4 opacity-30" />
+        <div class="text-sm mb-1">
+          {{ activeFilteredSourceStatus?.error ? t("search.errorTitle") : t("search.noResults") }}
+        </div>
+        <div class="text-xs opacity-70 mb-3">{{ t("search.noResultsHint") }}</div>
+        <SButton
+          v-if="isAggregateTab && activeFilteredSourceStatus?.error"
+          variant="secondary"
+          size="small"
+          :loading="states[activeTab].loadingMore"
+          @click="onRetryErroredSources"
+        >
+          <template #icon><IconLucideRotateCw class="size-3.5" /></template>
+          {{ t("common.retry") }}
+        </SButton>
+        <SButton
+          v-else-if="isAggregateTab && canLoadMoreActive"
+          variant="secondary"
+          size="small"
+          :loading="states[activeTab].loadingMore"
+          @click="onLoadMoreActive"
+        >
+          <template #icon><IconLucideRotateCw class="size-3.5" /></template>
+          {{ t("search.loadMore") }}
+        </SButton>
       </div>
     </div>
     <!-- 各 tab 内容 -->
     <div v-else class="flex-1 min-h-0">
       <SongList
         v-if="activeTab === 'songs'"
-        :items="states.songs.items"
-        :source="isPluginTab ? 'plugin' : status.searchPlatform"
+        :items="displayedSongs"
+        :source="isPluginTab ? 'plugin' : isAggregateTab ? 'mixed' : status.searchPlatform"
         :playback-context="playbackContext"
         :show-size="false"
-        :has-more="states.songs.hasMore"
+        :show-source="isAggregateTab"
+        :has-more="canLoadMoreActive"
         :loading-more="states.songs.loadingMore"
         @reach-bottom="onReachBottom('songs')"
       />
       <CoverList
         v-else-if="activeTab === 'albums'"
-        :items="states.albums.items"
+        :items="displayedAlbums"
         :padding-x="20"
         :padding-top="8"
         :padding-bottom="20"
-        :has-more="states.albums.hasMore"
+        :show-source="isAggregateTab"
+        :has-more="canLoadMoreActive"
         :loading-more="states.albums.loadingMore"
         @click="
-          (item) => navigateToAlbum(item.title, { source: status.searchPlatform, albumId: item.id })
+          (item) =>
+            navigateToAlbum(item.title, {
+              source: item.source ?? status.searchPlatform,
+              albumId: item.id,
+            })
         "
         @reach-bottom="onReachBottom('albums')"
       />
       <CoverList
         v-else-if="activeTab === 'artists'"
-        :items="states.artists.items"
+        :items="displayedArtists"
         type="artist"
         :min-size="120"
         :padding-x="20"
         :padding-top="8"
         :padding-bottom="20"
-        :has-more="states.artists.hasMore"
+        :show-source="isAggregateTab"
+        :has-more="canLoadMoreActive"
         :loading-more="states.artists.loadingMore"
         @click="
           (item) =>
-            navigateToArtist(item.title, { source: status.searchPlatform, artistId: item.id })
+            navigateToArtist(item.title, {
+              source: item.source ?? status.searchPlatform,
+              artistId: item.id,
+            })
         "
         @reach-bottom="onReachBottom('artists')"
       />
       <CoverList
         v-else
-        :items="states.playlists.items"
+        :items="displayedPlaylists"
         :padding-x="20"
         :padding-top="8"
         :padding-bottom="20"
-        :has-more="states.playlists.hasMore"
+        :show-source="isAggregateTab"
+        :has-more="canLoadMoreActive"
         :loading-more="states.playlists.loadingMore"
         @click="
-          (item) => navigateToPlaylist(item.id, { source: status.searchPlatform, name: item.title })
+          (item) =>
+            navigateToPlaylist(item.id, {
+              source: item.source ?? status.searchPlatform,
+              name: item.title,
+            })
         "
         @reach-bottom="onReachBottom('playlists')"
       />

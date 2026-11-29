@@ -401,6 +401,8 @@
   },
   "search": {
     "title": "搜索",
+    "aggregate": "聚合",
+    "allSources": "全部",
     "plugins": "插件",
     "pluginSource": "选择音源",
     "titleSuffix": "的搜索结果",
@@ -408,6 +410,9 @@
     "noResults": "没有找到匹配内容",
     "noResultsHint": "换个关键词或切换音源试试",
     "errorTitle": "搜索失败",
+    "allSourcesFailed": "所有音源均搜索失败，请稍后重试",
+    "loadMore": "加载更多",
+    "retryFailedSources": "重试 {sources}",
     "tabs": {
       "songs": "单曲",
       "albums": "专辑",
@@ -588,6 +593,7 @@
       "download": "下载歌曲",
       "deleteFile": "删除文件",
       "searchSame": "同名搜索",
+      "sourceAggregate": "查看其他音源",
       "more": "更多操作",
       "copyTitle": "复制歌曲名称",
       "copyId": "复制歌曲 ID",
@@ -610,6 +616,26 @@
     },
     "toast": {
       "addedToNext": "已添加到下一曲播放"
+    }
+  },
+  "sourceAggregate": {
+    "title": "聚合音源",
+    "queryPlaceholder": "输入关键词重新检索音源",
+    "refresh": "检索",
+    "searching": "正在跨平台检索可用音源",
+    "searchFailed": "聚合检索失败",
+    "empty": "未找到匹配的候选音源",
+    "current": "当前",
+    "playAction": "播放",
+    "switchAction": "切换",
+    "switchedToast": "已切换至 {source} 音源",
+    "playingToast": "正在播放 {source} 音源",
+    "switchFailed": "音源加载失败，已保留原曲目",
+    "sourceUnavailable": "该音源已不可用",
+    "match": {
+      "exact": "精准匹配",
+      "high": "高度匹配",
+      "medium": "近似匹配"
     }
   },
   "quality": {
