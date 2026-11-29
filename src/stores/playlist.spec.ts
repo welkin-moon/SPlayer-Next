@@ -38,6 +38,7 @@ describe("playlist store", () => {
     removeTracks: vi.fn(),
     importLegacy: vi.fn(),
     clear: vi.fn(),
+    onChanged: vi.fn(),
   };
 
   beforeEach(() => {
@@ -83,6 +84,21 @@ describe("playlist store", () => {
       id: "local",
       type: "playlist",
       source: "local",
+    });
+  });
+
+  it("收到主进程 playlist:changed 通知时自动刷新本地歌单", async () => {
+    let notifyChanged: (() => void) | undefined;
+    playlistApi.onChanged.mockImplementation((callback: () => void) => {
+      notifyChanged = callback;
+      return () => {};
+    });
+    playlistApi.list.mockResolvedValue([summary("synced")]);
+
+    const store = usePlaylistStore();
+    notifyChanged?.();
+    await vi.waitFor(() => {
+      expect(store.playlists.map(({ id }) => id)).toEqual(["synced"]);
     });
   });
 });

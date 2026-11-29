@@ -1,40 +1,12 @@
 <script setup lang="ts">
+import {
+  EQUALIZER_FREQUENCIES,
+  EQUALIZER_PRESETS,
+  EQUALIZER_PRESET_ORDER,
+  matchEqualizerPreset,
+} from "@shared/constants/equalizer";
 import type { EqualizerPreset } from "@shared/types/settings";
 import { useSettingsStore } from "@/stores/settings";
-
-const EQ_PRESETS: Record<Exclude<EqualizerPreset, "custom">, number[]> = {
-  flat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-  pop: [-1, 2, 4, 5, 3, 1, -1, -1, 0, 1],
-  rock: [4, 3, -2, -3, -1, 2, 4, 5, 5, 5],
-  classical: [4, 3, 2, 1, -1, -1, 0, 2, 3, 4],
-  electronic: [4, 3, 1, -2, -2, 1, 2, 3, 4, 5],
-  bass: [6, 5, 4, 2, 0, -1, -2, -3, -3, -3],
-  vocal: [-2, -1, -1, 1, 3, 3, 2, 1, 0, -1],
-  dance: [4, 5, 3, 0, 1, 3, 4, 4, 3, 0],
-  soft: [3, 1, 0, 2, 3, 2, 1, 2, 3, 4],
-};
-
-const EQ_PRESET_ORDER: EqualizerPreset[] = [
-  "flat",
-  "pop",
-  "rock",
-  "classical",
-  "electronic",
-  "bass",
-  "vocal",
-  "dance",
-  "soft",
-  "custom",
-];
-
-const matchPreset = (bands: number[]): EqualizerPreset => {
-  for (const [name, preset] of Object.entries(EQ_PRESETS)) {
-    if (preset.length === bands.length && preset.every((v, i) => Math.abs(v - bands[i]) < 0.01)) {
-      return name as EqualizerPreset;
-    }
-  }
-  return "custom";
-};
 
 defineProps<{ open: boolean }>();
 
@@ -44,14 +16,13 @@ const { t } = useI18n();
 const settings = useSettingsStore();
 
 const presetOptions = computed(() =>
-  EQ_PRESET_ORDER.map((key) => ({
+  EQUALIZER_PRESET_ORDER.map((key) => ({
     value: key,
     label: t(`equalizer.preset.${key}`),
   })),
 );
 
-const FREQUENCIES = [31, 62, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
-const FREQ_LABELS = FREQUENCIES.map((f) => (f >= 1000 ? `${f / 1000}k` : `${f}`));
+const FREQ_LABELS = EQUALIZER_FREQUENCIES.map((f) => (f >= 1000 ? `${f / 1000}k` : `${f}`));
 
 const BAND_MIN = -15;
 const BAND_MAX = 15;
@@ -83,7 +54,7 @@ const applyPreset = (key: EqualizerPreset): void => {
     settings.setSystem("player.equalizer.preset", "custom");
     return;
   }
-  const bands = [...EQ_PRESETS[key]];
+  const bands = [...EQUALIZER_PRESETS[key]];
   localBands.value = bands;
   settings.setSystem("player.equalizer.bands", bands);
   settings.setSystem("player.equalizer.preset", key);
@@ -95,7 +66,7 @@ const onBandChange = (index: number, value: number): void => {
 
 const onBandCommit = (): void => {
   const bands = [...localBands.value];
-  const matched = matchPreset(bands);
+  const matched = matchEqualizerPreset(bands);
   settings.setSystem("player.equalizer.bands", bands);
   settings.setSystem("player.equalizer.preset", matched);
 };

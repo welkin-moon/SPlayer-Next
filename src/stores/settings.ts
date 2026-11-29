@@ -319,6 +319,14 @@ export const useSettingsStore = defineStore(
       window.api.window.onDesktopWidgetVisibilityChange((open) => {
         isDesktopWidgetOpen.value = open;
       }),
+      // 订阅主进程配置变更，确保 MCP 等外部写入能及时同步到渲染层
+      ...(window.api.config?.onChanged
+        ? [
+            window.api.config.onChanged(() => {
+              void syncSystem();
+            }),
+          ]
+        : []),
     ];
 
     onScopeDispose(() => {

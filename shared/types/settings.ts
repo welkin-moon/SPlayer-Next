@@ -584,4 +584,6 @@ export interface ConfigApi {
   exportToFile: (request: ConfigExportRequest) => Promise<ConfigExportResult>;
   /** 读取并校验用户选择的备份文件，返回清洗后的载荷与预览信息 */
   importFromFile: () => Promise<ConfigImportResult>;
+  /** 订阅主进程配置变更通知 */
+  onChanged: (callback: (payload: { keyPath: string; value: unknown }) => void) => () => void;
 }

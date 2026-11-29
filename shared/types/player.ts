@@ -1,4 +1,8 @@
-import type { PlaybackQueueSnapshot } from "./music";
+import type {
+  PlaybackQueueSnapshot,
+  RendererPlaybackSettings,
+  RendererPlaybackSettingsPatch,
+} from "./music";
 import type { LyricFormat } from "lyric-kit";
 
 import type { Platform } from "./platform";
@@ -268,9 +272,19 @@ export type PlayerEvent =
   | { type: "next" }
   | { type: "prev" }
   | { type: "playTrack"; data: { track: Track } }
+  | {
+      type: "playTracks";
+      data: { tracks: Track[]; startIndex?: number; context?: PlaybackContext };
+    }
   | { type: "setShuffle"; data: { mode: ShuffleMode } }
   | { type: "setRepeat"; data: { mode: RepeatMode } }
   | { type: "getQueue"; data: { requestId: string; offset: number; limit: number } }
+  | { type: "getRendererSettings"; data: { requestId: string } }
+  | {
+      type: "updateRendererSettings";
+      data: { requestId: string; patch: RendererPlaybackSettingsPatch };
+    }
+  | { type: "syncOutputDevice"; data: { deviceId: string | null } }
   | { type: "addToQueue"; data: { tracks: Track[]; position: "next" | "end" } }
   | { type: "toggleLike" }
   | { type: "fftData"; data: FftData }
@@ -448,6 +462,12 @@ export interface PlayerApi {
    * @param snapshot - 队列分页及当前播放索引
    */
   respondQueue: (requestId: string, snapshot: PlaybackQueueSnapshot) => void;
+  /**
+   * 回传主进程请求的渲染端播放配置
+   * @param requestId - 配置查询标识
+   * @param settings - 渲染端播放配置快照
+   */
+  respondRendererSettings: (requestId: string, settings: RendererPlaybackSettings) => void;
   /** 订阅播放事件 */
   onEvent: (callback: (event: PlayerEvent) => void) => () => void;
 }

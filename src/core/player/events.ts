@@ -1,4 +1,5 @@
 import { queueEntries } from "@/stores/queue";
+import type { RendererPlaybackSettings } from "@shared/types/music";
 import type { PlayerEvent } from "@shared/types/player";
 import i18n from "@/i18n";
 import { toast } from "@/composables/useToast";
@@ -24,6 +25,7 @@ import {
   nextTrack,
   pause,
   play,
+  playFrom,
   playNow,
   prevTrack,
   recoverFromSourceFailure,
@@ -38,6 +40,24 @@ import {
 
 /** 防止 ended 事件重入 */
 let endedGuard = false;
+
+/**
+ * 读取开放给主进程查询的渲染端播放设置快照
+ * @param player - 渲染端播放器设置对象
+ * @returns 允许暴露的播放设置子集
+ */
+const snapshotRendererSettings = (
+  player: ReturnType<typeof useSettingsStore>["player"],
+): RendererPlaybackSettings => ({
+  songLevel: player.songLevel,
+  allowTrialPlay: player.allowTrialPlay,
+  preloadNextTrack: player.preloadNextTrack,
+  transitionMode: player.transitionMode,
+  transitionPreference: player.transitionPreference,
+  pauseOnDeviceSwitch: player.pauseOnDeviceSwitch,
+  rememberDeviceVolume: player.rememberDeviceVolume,
+  layout: player.layout,
+});
 
 /** 按当前播放模式结算并进入下一步 */
 const finishCurrentTrack = async (): Promise<void> => {
@@ -173,6 +193,51 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
     case "playTrack":
       await playNow(event.data.track);
       break;
+    case "playTracks":
+      await playFrom(event.data.tracks, {
+        startIndex: event.data.startIndex,
+        context: event.data.context,
+      });
+      break;
+    case "getRendererSettings": {
+      const settings = useSettingsStore();
+      window.api.player.respondRendererSettings(
+        event.data.requestId,
+        snapshotRendererSettings(settings.player),
+      );
+      break;
+    }
+    case "updateRendererSettings": {
+      const settings = useSettingsStore();
+      const { patch } = event.data;
+      if (patch.songLevel !== undefined) settings.player.songLevel = patch.songLevel;
+      if (patch.allowTrialPlay !== undefined) settings.player.allowTrialPlay = patch.allowTrialPlay;
+      if (patch.preloadNextTrack !== undefined)
+        settings.player.preloadNextTrack = patch.preloadNextTrack;
+      if (patch.transitionMode !== undefined) settings.player.transitionMode = patch.transitionMode;
+      if (patch.transitionPreference !== undefined)
+        settings.player.transitionPreference = patch.transitionPreference;
+      if (patch.pauseOnDeviceSwitch !== undefined) {
+        settings.player.pauseOnDeviceSwitch = patch.pauseOnDeviceSwitch;
+        await window.api.player.setPauseOnDeviceSwitch(patch.pauseOnDeviceSwitch);
+      }
+      if (patch.rememberDeviceVolume !== undefined)
+        settings.player.rememberDeviceVolume = patch.rememberDeviceVolume;
+      if (patch.layout !== undefined) settings.player.layout = patch.layout;
+      window.api.player.respondRendererSettings(
+        event.data.requestId,
+        snapshotRendererSettings(settings.player),
+      );
+      break;
+    }
+    case "syncOutputDevice": {
+      const settings = useSettingsStore();
+      settings.player.outputDevice = event.data.deviceId;
+      if (settings.player.rememberDeviceVolume) {
+        await applySavedVolumeForActiveDevice();
+      }
+      break;
+    }
     case "pause":
       await pause();
       break;

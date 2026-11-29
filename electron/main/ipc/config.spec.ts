@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   clear: vi.fn(),
   replaceAll: vi.fn(),
   sync: vi.fn(),
+  broadcast: vi.fn(),
   showSaveDialog: vi.fn(),
   showOpenDialog: vi.fn(),
   readFile: vi.fn(),
@@ -57,7 +58,7 @@ vi.mock("@main/utils/logger", () => ({
 }));
 vi.mock("@main/utils/powerBlocker", () => ({ refreshPowerBlocker: vi.fn() }));
 vi.mock("@main/utils/config", () => ({ isWin: true }));
-vi.mock("@main/utils/broadcast", () => ({}));
+vi.mock("@main/utils/broadcast", () => ({ broadcast: mocks.broadcast }));
 vi.mock("@main/services/media", () => ({}));
 vi.mock("@main/services/lastfm", () => ({}));
 vi.mock("@main/services/engine", () => ({}));
