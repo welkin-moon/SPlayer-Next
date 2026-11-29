@@ -68,6 +68,7 @@ declare global {
         ) => Promise<{ success: boolean; path?: string; canceled?: boolean; error?: string }>;
         relaunch: () => Promise<void>;
         testNetworkProxy: () => Promise<boolean>;
+        testYTMusicProxy: () => Promise<boolean>;
         onProtocolUrl: (callback: (url: string) => void) => () => void;
         consumePendingProtocolUrl: () => Promise<string | null>;
         onOpenFiles: (callback: (files: string[]) => void) => () => void;

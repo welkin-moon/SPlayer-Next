@@ -10,6 +10,7 @@ import { app } from "electron";
 import { store } from "@main/store";
 import { getSongCacheDir } from "@main/utils/config";
 import { songCacheLog } from "@main/utils/logger";
+import { fetchTrustedYTMusicStreamAutoFallback } from "@main/apis/ytmusic/core/streamProxy";
 import type { TrackSource } from "@shared/types/player";
 import {
   clearAll as dbClearAll,
@@ -271,7 +272,10 @@ const runDownload = async (
         )
       ).url;
     }
-    const response = await fetch(streamUrl, { signal: controller.signal });
+    const response =
+      source === "ytmusic"
+        ? await fetchTrustedYTMusicStreamAutoFallback(streamUrl, { signal: controller.signal })
+        : await fetch(streamUrl, { signal: controller.signal });
     if (!response.ok || !response.body) {
       songCacheLog.warn(`[fetch] fail key=${cacheKey} status=${response.status}`);
       return null;

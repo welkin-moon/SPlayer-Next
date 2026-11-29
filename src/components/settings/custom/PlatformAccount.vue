@@ -67,10 +67,14 @@ watch(cookieModalOpen, (val) => {
   }
 });
 
-/** 刷新登录状态并同步 Store */
+/** 刷新登录状态并同步 Store（网络验证失败时保留已有状态，不误判为退出登录） */
 const refresh = async (): Promise<void> => {
-  const latest = await adapter.value.fetchProfile();
-  dataStore.setPlatformProfile(props.platform, latest);
+  try {
+    const latest = await adapter.value.fetchProfile();
+    dataStore.setPlatformProfile(props.platform, latest);
+  } catch (err) {
+    console.warn(`[platform-login] refresh ${props.platform} failed:`, err);
+  }
 };
 
 onMounted(refresh);
@@ -134,7 +138,16 @@ const handleManualCookieSubmit = async (): Promise<void> => {
       toast.error(t("settings.platformLogin.toast.cookieInvalid"));
     }
   } catch (err) {
-    toast.error(t("settings.platformLogin.toast.cookieInvalid"));
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.startsWith("network_error")) {
+      toast.error(t("settings.platformLogin.toast.networkError"));
+    } else if (msg === "missing_sapisid") {
+      toast.error(t("settings.platformLogin.toast.missingSapisid"));
+    } else if (msg === "incomplete_cookie") {
+      toast.error(t("settings.platformLogin.toast.incompleteCookie"));
+    } else {
+      toast.error(t("settings.platformLogin.toast.cookieInvalid"));
+    }
     console.error(err);
   } finally {
     cookieSubmitting.value = false;
@@ -328,6 +341,9 @@ const handleQrSuccess = async (): Promise<void> => {
       width="450px"
     >
       <div class="flex flex-col gap-3 py-1">
+        <p v-if="adapter.cookieHintKey" class="text-xs text-on-surface-variant leading-relaxed">
+          {{ t(adapter.cookieHintKey) }}
+        </p>
         <SInput
           v-model="manualCookie"
           type="textarea"

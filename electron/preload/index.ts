@@ -285,6 +285,8 @@ const api = {
     relaunch: () => ipcRenderer.invoke("system:relaunch"),
     // 测试当前网络代理
     testNetworkProxy: () => ipcRenderer.invoke("system:testNetworkProxy"),
+    // 测试当前 YouTube Music 独立代理
+    testYTMusicProxy: () => ipcRenderer.invoke("system:testYTMusicProxy"),
     // 订阅主进程下发的 orpheus 唤起 URL
     onProtocolUrl: (callback: (url: string) => void) =>
       subscribe<string>("protocol:orpheus", callback),

@@ -1,0 +1,100 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const mocks = vi.hoisted(() => ({
+  requestInnerTube: vi.fn(),
+}));
+
+vi.mock("../core/request", () => ({
+  requestInnerTube: mocks.requestInnerTube,
+}));
+vi.mock("../core/streamProxy", () => ({
+  rememberYTMusicStreamMeta: vi.fn(),
+}));
+vi.mock("@main/utils/logger", () => ({
+  coreLog: { debug: vi.fn(), warn: vi.fn() },
+}));
+vi.mock("@main/database/sessions", () => ({
+  getSessionCookies: () => ({}),
+  saveSessionCookies: vi.fn(),
+  clearSessionCookies: vi.fn(),
+}));
+
+import { song_url } from "./song_url";
+
+describe("ytmusic song_url client fallback", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it("falls back from ANDROID_VR to IOS and returns expiresAt + fallbacks", async () => {
+    mocks.requestInnerTube
+      .mockResolvedValueOnce({
+        playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Sign in" },
+      })
+      .mockResolvedValueOnce({
+        playabilityStatus: { status: "OK" },
+        streamingData: {
+          expiresInSeconds: "21540",
+          adaptiveFormats: [
+            {
+              itag: 140,
+              url: "https://rr2---sn-test.googlevideo.com/videoplayback?id=ios-m4a",
+              mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+              averageBitrate: 128_000,
+              contentLength: "3000000",
+            },
+            {
+              itag: 249,
+              url: "https://rr2---sn-test.googlevideo.com/videoplayback?id=ios-opus-64",
+              mimeType: 'audio/webm; codecs="opus"',
+              averageBitrate: 64_000,
+            },
+          ],
+        },
+      });
+
+    const res = await song_url({ id: "dQw4w9WgXcQ", level: "hq" });
+    expect(mocks.requestInnerTube).toHaveBeenNthCalledWith(
+      1,
+      "player",
+      { videoId: "dQw4w9WgXcQ", contentCheckOk: true, racyCheckOk: true },
+      { clientId: "ANDROID_VR", timeoutMs: expect.any(Number) },
+    );
+    expect(mocks.requestInnerTube).toHaveBeenNthCalledWith(
+      2,
+      "player",
+      { videoId: "dQw4w9WgXcQ", contentCheckOk: true, racyCheckOk: true },
+      { clientId: "IOS", timeoutMs: expect.any(Number) },
+    );
+    expect(res).toMatchObject({
+      code: 200,
+      data: {
+        url: "https://rr2---sn-test.googlevideo.com/videoplayback?id=ios-m4a",
+        ext: "m4a",
+        client: "IOS",
+        fallbacks: ["https://rr2---sn-test.googlevideo.com/videoplayback?id=ios-opus-64"],
+      },
+    });
+    expect(typeof res.data?.expiresAt).toBe("number");
+  });
+
+  it("returns 404 when all clients report business unavailability", async () => {
+    mocks.requestInnerTube.mockResolvedValue({
+      playabilityStatus: { status: "UNPLAYABLE", reason: "Region blocked" },
+    });
+
+    const res = await song_url({ id: "blocked123", level: "sq" });
+    expect(mocks.requestInnerTube).toHaveBeenCalledTimes(3);
+    expect(res.code).toBe(404);
+    expect(res.networkError).toBeUndefined();
+  });
+
+  it("returns 503 with networkError when all clients fail due to transport errors", async () => {
+    mocks.requestInnerTube.mockRejectedValue(new Error("fetch failed: timeout"));
+
+    const res = await song_url({ id: "timeout123", level: "hq" });
+    expect(mocks.requestInnerTube).toHaveBeenCalledTimes(3);
+    expect(res.code).toBe(503);
+    expect(res.networkError).toBe(true);
+  });
+});

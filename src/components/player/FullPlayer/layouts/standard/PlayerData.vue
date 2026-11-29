@@ -42,6 +42,7 @@ const lyricSourceOptions = computed<SSelectOption[]>(() => [
   { value: "qqmusic", label: t("settings.lyricSourcePreference.qqmusic") },
   { value: "kugou", label: t("settings.lyricSourcePreference.kugou") },
   { value: "netease", label: t("settings.lyricSourcePreference.netease") },
+  { value: "ytmusic", label: t("settings.lyricSourcePreference.ytmusic") },
   { value: "self", label: t("settings.lyricSourcePreference.self") },
 ]);
 

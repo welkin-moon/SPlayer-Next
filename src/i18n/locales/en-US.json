@@ -1051,6 +1051,7 @@
       "qqmusic": "Prefer QM",
       "kugou": "Prefer KG",
       "netease": "Prefer NCM",
+      "ytmusic": "Prefer YTM",
       "self": "Follow Self"
     },
     "lyricSourceOrder": {
@@ -1854,6 +1855,9 @@
     "kgAccount": {
       "label": "Kugou Music Account"
     },
+    "ytmAccount": {
+      "label": "YouTube Music Account"
+    },
     "platformLogin": {
       "title": "Log in to {name} Account",
       "desc": "Log in to retrieve playback streams directly from the platform",
@@ -1868,12 +1872,16 @@
       "logoutConfirm": "Are you sure you want to log out of current {name} account ({user})?",
       "cookieTitle": "Set {name} Cookie",
       "cookiePlaceholder": "Please enter Cookie",
+      "ytmusicCookieHint": "Sign in to music.youtube.com in your browser and paste Cookie-Editor's Export -> Header String / JSON, Netscape cookies.txt, or the full Cookie request header (pasting a single SAPISID value alone cannot sign in)",
       "toast": {
         "loginSuccess": "{name} login successful: {user}",
         "loginFailed": "{name} login failed, please try again",
         "logoutDone": "Logged out from {name}",
         "cookieSuccess": "{name} Cookie set successfully",
-        "cookieInvalid": "Invalid Cookie, please check and retry"
+        "cookieInvalid": "Invalid Cookie, please check and retry",
+        "missingSapisid": "Missing SAPISID — please paste the full Cookie header or Cookie-Editor JSON export",
+        "incompleteCookie": "Incomplete Cookie (missing session fields such as SID) — export all cookies instead of SAPISID alone",
+        "networkError": "Network or proxy error while verifying login status"
       }
     },
     "rememberWindowState": {
@@ -1929,6 +1937,30 @@
       "description": "Test whether the proxy configuration can connect successfully",
       "success": "Proxy is available",
       "failed": "Proxy test failed. Check the configuration"
+    },
+    "ytmusicProxyMode": {
+      "label": "YouTube Music Dedicated Proxy",
+      "description": "Configure an independent proxy for YouTube Music API, playback, and downloads without affecting NetEase / QQ / Kugou",
+      "follow": "Follow global proxy",
+      "direct": "Direct (bypass proxy)",
+      "http": "Custom HTTP proxy",
+      "https": "Custom HTTPS proxy",
+      "socks5": "Custom SOCKS5 proxy"
+    },
+    "ytmusicProxyHost": {
+      "label": "YTM proxy server",
+      "description": "Enter the dedicated proxy host for YouTube Music, for example 127.0.0.1",
+      "placeholder": "127.0.0.1"
+    },
+    "ytmusicProxyPort": {
+      "label": "YTM proxy port",
+      "description": "Enter the dedicated proxy port for YouTube Music, for example 7890"
+    },
+    "ytmusicProxyTest": {
+      "label": "Test YTM proxy",
+      "description": "Test connectivity to YouTube Music with the dedicated proxy settings",
+      "success": "YouTube Music proxy is available",
+      "failed": "YouTube Music proxy test failed. Check the configuration"
     },
     "neteaseRealIp": {
       "label": "Use Real IP",

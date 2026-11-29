@@ -14,6 +14,9 @@ const state = vi.hoisted(() => ({
 vi.mock("@main/services/streaming/mediaSource", () => ({
   resolveStreamingMediaSource: state.resolveMedia,
 }));
+vi.mock("@main/apis/ytmusic/core/streamProxy", () => ({
+  fetchTrustedYTMusicStreamAutoFallback: vi.fn(),
+}));
 vi.mock("electron", () => ({ app: { on: vi.fn() } }));
 vi.mock("@main/utils/config", () => ({ getSongCacheDir: () => state.directory }));
 vi.mock("@main/utils/logger", () => ({ songCacheLog: { info: vi.fn(), warn: vi.fn() } }));

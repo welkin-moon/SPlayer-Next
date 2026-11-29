@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   netease: vi.fn(),
   qqmusic: vi.fn(),
   kugou: vi.fn(),
+  ytmusic: vi.fn(),
   error: vi.fn(),
   lookup: vi.fn(),
   cacheLookup: vi.fn(),
@@ -22,6 +23,7 @@ vi.mock("@/stores/user", () => ({ useUserStore: () => ({ isLoggedIn: false }) })
 vi.mock("@/apis/song/netease", () => ({ resolveNeteaseUrl: mocks.netease }));
 vi.mock("@/apis/song/qqmusic", () => ({ resolveQQMusicUrl: mocks.qqmusic }));
 vi.mock("@/apis/song/kugou", () => ({ resolveKugouUrl: mocks.kugou }));
+vi.mock("@/apis/song/ytmusic", () => ({ resolveYTMusicUrl: mocks.ytmusic }));
 vi.mock("@/utils/errors", () => ({ handleError: mocks.error }));
 import { resolveTrackSource } from "./audioSource";
 
@@ -106,7 +108,7 @@ describe("音源解析失败原因", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
-  it.each(["netease", "qqmusic", "kugou"] as const)(
+  it.each(["netease", "qqmusic", "kugou", "ytmusic"] as const)(
     "%s API 异常不会被无插件覆盖",
     async (source) => {
       mocks[source].mockRejectedValueOnce(new Error("fetch failed"));

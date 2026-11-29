@@ -8,6 +8,7 @@ export const SUPPORTED_AUDIO_EXTENSIONS = new Set([
   ".m4a",
   ".aac",
   ".opus",
+  ".webm",
   ".wma",
   ".ape",
   ".alac",

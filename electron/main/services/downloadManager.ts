@@ -16,6 +16,9 @@ import { broadcast } from "@main/utils/broadcast";
 import { downloadLog } from "@main/utils/logger";
 import { getEngine } from "@main/services/engine";
 import { fetchBytes } from "@main/utils/fetchBytes";
+import { fetchYTMusicDownloadStream } from "@main/apis/ytmusic/core/streamProxy";
+import { callYTMusic } from "@main/apis/ytmusic";
+import type { YTMSongUrlResponse } from "@shared/types/platform/ytmusic";
 import { fetchStreamingDownload } from "@main/services/streaming/mediaSource";
 import { StreamingRequestError } from "@main/services/streaming/errors";
 import {
@@ -316,7 +319,24 @@ const runTask = async (
           controller.signal,
           req.track.serverRevision,
         )
-      : await fetch(audioUrl, { signal: controller.signal });
+      : req.track.source === "ytmusic"
+        ? await fetchYTMusicDownloadStream(audioUrl, {
+            signal: controller.signal,
+            refreshUrl: async (meta) => {
+              const preferContainer =
+                meta?.preferContainer ??
+                (req.tagOptions.embedMeta || req.tagOptions.embedCover || req.tagOptions.embedLyric
+                  ? "m4a"
+                  : "auto");
+              const res = await callYTMusic<YTMSongUrlResponse>("song_url", {
+                id: meta?.videoId ?? req.track.id,
+                level: meta?.level ?? req.qualityLevel,
+                preferContainer,
+              });
+              return res.code === 200 ? (res.data?.url ?? null) : null;
+            },
+          })
+        : await fetch(audioUrl, { signal: controller.signal });
     if (!response.ok || !response.body) {
       throw new Error(`HTTP ${response.status}`);
     }

@@ -13,13 +13,17 @@ import { toast } from "@/composables/useToast";
 
 /** 解析单个任务的 URL 与歌词 */
 const resolvePayload = async (payload: DownloadResolvePayload): Promise<DownloadResolution> => {
+  const { tagOptions } = payload;
+  const preferTaggable = Boolean(
+    tagOptions.embedMeta || tagOptions.embedCover || tagOptions.embedLyric,
+  );
   const source = await resolveDownloadSource(
     payload.track,
     payload.qualityLevel,
     payload.usePlaybackForDownload,
+    preferTaggable,
   );
   if (!source) throw new Error("no download source");
-  const { tagOptions } = payload;
   let lyricText: string | undefined;
   let ttmlText: string | undefined;
   if (tagOptions.embedLyric || tagOptions.writeLrc || tagOptions.saveTtml) {

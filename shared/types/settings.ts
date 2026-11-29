@@ -265,6 +265,19 @@ export interface NetworkProxySettings {
   port: number;
 }
 
+/** YouTube Music 独立代理模式 */
+export type YTMusicProxyMode = "follow" | "direct" | "http" | "https" | "socks5";
+
+/** YouTube Music 独立代理配置 */
+export interface YTMusicProxySettings {
+  /** 代理模式：follow 跟随全局代理，direct 直连，或指定独立代理协议 */
+  mode: YTMusicProxyMode;
+  /** 代理服务器地址 */
+  host: string;
+  /** 代理服务器端口 */
+  port: number;
+}
+
 /** 外部 API 服务运行时状态 */
 export interface ExternalApiStatus {
   /** 是否正在监听 */
@@ -493,6 +506,8 @@ export interface SystemConfig {
     kugouLoginVersion: KugouLoginVersion;
     /** 网络代理配置 */
     networkProxy: NetworkProxySettings;
+    /** YouTube Music 独立代理配置 */
+    ytmusicProxy: YTMusicProxySettings;
     /** 听歌打卡开关 */
     neteaseScrobbleEnabled: boolean;
     /** 播放日志上报协议 */
