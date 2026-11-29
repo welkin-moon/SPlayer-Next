@@ -49,6 +49,7 @@ const RENDERER_SETTINGS_RUNTIME_KEYS = new Set([
   "isDesktopLyricOpen",
   "isDynamicIslandOpen",
   "isTaskbarLyricOpen",
+  "isDesktopWidgetOpen",
 ]);
 
 /** 严格禁止进入备份的渲染端存储分区 */
@@ -295,11 +296,25 @@ const MAIN_FIELD_SCHEMAS: Record<string, z.ZodType> = {
   "dynamicIsland.transition": z.enum(["bounce", "smooth"]),
   "taskbarLyric.position": z.enum(["auto", "left", "right"]),
   "taskbarLyric.colorMode": z.enum(["taskbar", "taskbarInverse", "light", "dark"]),
+  "desktopWidget.preset": z.enum(["compact", "medium", "large"]),
+  "desktopWidget.theme": z.enum(["dark", "light", "cover"]),
+  "desktopWidget.pinMode": z.enum(["alwaysOnTop", "normal", "desktop"]),
+  "desktopWidget.opacity": finiteNumberSchema.min(0.4).max(1),
   "cache.dir": nullableStringSchema,
   "cache.songCache.sizeLimitGb": finiteNumberSchema.min(0),
   "cache.motionCoverSizeLimitMb": finiteNumberSchema.min(0),
   "download.dir": nullableStringSchema,
-  "download.quality": z.enum(["hi-res", "lossless", "hq", "sq", "lq"]),
+  "download.quality": z.enum([
+    "jymaster",
+    "vivid",
+    "sky",
+    "jyeffect",
+    "hi-res",
+    "lossless",
+    "hq",
+    "sq",
+    "lq",
+  ]),
   "download.folderScheme": z.enum(["none", "artist", "artist-album"]),
   "download.overwritePolicy": z.enum(["rename", "overwrite", "skip"]),
   "download.lyricFileFormat": z.enum(["lrc", "enhanced-lrc"]),
@@ -310,6 +325,8 @@ const MAIN_FIELD_SCHEMAS: Record<string, z.ZodType> = {
   "system.kugouLoginVersion": z.enum(["standard", "concept"]),
   "system.networkProxy.protocol": z.enum(["off", "http", "https", "socks5"]),
   "system.networkProxy.port": portSchema,
+  "system.ytmusicProxy.mode": z.enum(["follow", "direct", "http", "https", "socks5"]),
+  "system.ytmusicProxy.port": portSchema,
   "system.neteaseScrobbleMode": z.enum(["legacy", "ncbl"]),
   "windowStates.main.x": nullableFiniteNumberSchema,
   "windowStates.main.y": nullableFiniteNumberSchema,
@@ -318,6 +335,8 @@ const MAIN_FIELD_SCHEMAS: Record<string, z.ZodType> = {
   "windowStates.dynamicIsland.mode": z.enum(["snapped", "floating"]),
   "windowStates.dynamicIsland.x": nullableFiniteNumberSchema,
   "windowStates.dynamicIsland.y": nullableFiniteNumberSchema,
+  "windowStates.desktopWidget.x": nullableFiniteNumberSchema,
+  "windowStates.desktopWidget.y": nullableFiniteNumberSchema,
   "plugins.priority.musicUrl": z.array(z.string()),
 };
 

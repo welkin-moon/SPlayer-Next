@@ -53,6 +53,12 @@ vi.mock("@main/utils/fetchBytes", () => ({
 vi.mock("@main/services/streaming/mediaSource", () => ({
   fetchStreamingDownload: state.fetchStreamingDownload,
 }));
+vi.mock("@main/apis/ytmusic/core/streamProxy", () => ({
+  fetchYTMusicDownloadStream: vi.fn(),
+}));
+vi.mock("@main/apis/ytmusic", () => ({
+  callYTMusic: vi.fn(),
+}));
 vi.mock("@main/services/songCache", () => ({
   lookupEntry: state.lookupEntry,
   waitForInFlight: state.waitForInFlight,

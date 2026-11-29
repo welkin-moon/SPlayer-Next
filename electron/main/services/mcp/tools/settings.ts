@@ -41,7 +41,17 @@ const EQUALIZER_PRESET_SCHEMA = z.enum([
   "soft",
 ]);
 
-const QUALITY_SCHEMA = z.enum(["hi-res", "lossless", "hq", "sq", "lq"]);
+const QUALITY_SCHEMA = z.enum([
+  "jymaster",
+  "vivid",
+  "sky",
+  "jyeffect",
+  "hi-res",
+  "lossless",
+  "hq",
+  "sq",
+  "lq",
+]);
 
 const SAFE_FILE_TEMPLATE_SCHEMA = z
   .string()
@@ -77,6 +87,8 @@ const MAIN_SETTINGS_ALLOWLIST: Record<string, z.ZodType> = {
   "download.enabled": z.boolean(),
   "download.quality": QUALITY_SCHEMA,
   "download.usePlaybackForDownload": z.boolean(),
+  "download.reusePlaybackCache": z.boolean(),
+  "download.antiConflictMode": z.boolean(),
   "download.fileTemplate": SAFE_FILE_TEMPLATE_SCHEMA,
   "download.folderScheme": z.enum(["none", "artist", "artist-album"]),
   "download.overwritePolicy": z.enum(["rename", "overwrite", "skip"]),
@@ -105,6 +117,9 @@ const MAIN_SETTINGS_ALLOWLIST: Record<string, z.ZodType> = {
   "system.networkProxy.protocol": z.enum(["off", "http", "https", "socks5"]),
   "system.networkProxy.host": SAFE_PROXY_HOST_SCHEMA,
   "system.networkProxy.port": z.number().int().min(1).max(65535),
+  "system.ytmusicProxy.mode": z.enum(["follow", "direct", "http", "https", "socks5"]),
+  "system.ytmusicProxy.host": SAFE_PROXY_HOST_SCHEMA,
+  "system.ytmusicProxy.port": z.number().int().min(1).max(65535),
   "system.neteaseRealIp": z.boolean(),
   "system.neteaseScrobbleEnabled": z.boolean(),
   "system.neteaseScrobbleMode": z.enum(["legacy", "ncbl"]),
@@ -198,6 +213,8 @@ const readSettingsSection = async (
     enabled: config.download.enabled,
     quality: config.download.quality,
     usePlaybackForDownload: config.download.usePlaybackForDownload,
+    reusePlaybackCache: config.download.reusePlaybackCache,
+    antiConflictMode: config.download.antiConflictMode,
     fileTemplate: config.download.fileTemplate,
     folderScheme: config.download.folderScheme,
     overwritePolicy: config.download.overwritePolicy,
@@ -221,6 +238,11 @@ const readSettingsSection = async (
       protocol: config.system.networkProxy.protocol,
       host: redactProxyHost(config.system.networkProxy.host),
       port: config.system.networkProxy.port,
+    },
+    ytmusicProxy: {
+      mode: config.system.ytmusicProxy.mode,
+      host: redactProxyHost(config.system.ytmusicProxy.host),
+      port: config.system.ytmusicProxy.port,
     },
     neteaseRealIp: config.system.neteaseRealIp,
     neteaseScrobbleEnabled: config.system.neteaseScrobbleEnabled,

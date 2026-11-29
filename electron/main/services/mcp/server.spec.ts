@@ -85,6 +85,7 @@ const mocks = vi.hoisted(() => ({
   callNetease: vi.fn(),
   callQQMusic: vi.fn(),
   callKugou: vi.fn(),
+  callYTMusic: vi.fn(),
   getStreamingConfig: vi.fn(),
   getStreamingPlaylists: vi.fn(),
   withStreamingAdapter: vi.fn(),
@@ -227,6 +228,9 @@ vi.mock("@main/apis/qqmusic", () => ({
 }));
 vi.mock("@main/apis/kugou", () => ({
   callKugou: mocks.callKugou,
+}));
+vi.mock("@main/apis/ytmusic", () => ({
+  callYTMusic: mocks.callYTMusic,
 }));
 vi.mock("@main/services/downloadManager", () => mocks.downloadManager);
 

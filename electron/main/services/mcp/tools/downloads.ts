@@ -6,7 +6,7 @@ import * as downloadManager from "@main/services/downloadManager";
 import { trackSchema } from "@main/services/music";
 import type { DownloadRequest, DownloadStatus, DownloadTask } from "@shared/types/download";
 import type { Track } from "@shared/types/player";
-import type { PluginQuality } from "@shared/types/plugin";
+import type { OnlineQualityLevel } from "@shared/types/plugin";
 import { jsonContent, jsonResource, requireMainWindow } from "../helpers";
 
 const DOWNLOAD_STATUS_SCHEMA = z.enum([
@@ -18,9 +18,27 @@ const DOWNLOAD_STATUS_SCHEMA = z.enum([
   "interrupted",
 ]);
 
-const DOWNLOAD_QUALITY_SCHEMA = z.enum(["hi-res", "lossless", "hq", "sq", "lq"]);
+const DOWNLOAD_QUALITY_SCHEMA = z.enum([
+  "jymaster",
+  "vivid",
+  "sky",
+  "jyeffect",
+  "hi-res",
+  "lossless",
+  "hq",
+  "sq",
+  "lq",
+]);
 
-const TRACK_SOURCE_SCHEMA = z.enum(["local", "streaming", "plugin", "netease", "qqmusic", "kugou"]);
+const TRACK_SOURCE_SCHEMA = z.enum([
+  "local",
+  "streaming",
+  "plugin",
+  "netease",
+  "qqmusic",
+  "kugou",
+  "ytmusic",
+]);
 
 /**
  * 统计各下载状态的任务数量
@@ -52,7 +70,7 @@ const countByStatus = (tasks: readonly DownloadTask[]) => {
 const buildDownloadRequest = (
   taskId: string,
   track: Track,
-  quality?: PluginQuality,
+  quality?: OnlineQualityLevel,
 ): DownloadRequest => {
   const settings = store.get("download");
   return {
