@@ -4,9 +4,10 @@ import { app } from "electron";
 import { writeFileSync as atomicWriteSync } from "atomically";
 import { defaultSystemConfig } from "@shared/defaults/settings";
 import type { SystemConfig } from "@shared/types/settings";
+import type { ConfigReplaceOptions } from "@shared/config/backup";
 import type { ConfigPath, PathValue } from "./types";
 import { deepMerge, getByPath, setByPath } from "./utils";
-import { migrations } from "./migrations";
+import { applyPendingMigrations, buildReplacedConfig } from "./replace";
 import { configDir } from "@main/utils/paths";
 
 /** 配置文件路径 */
@@ -65,17 +66,8 @@ const init = (): SystemConfig => {
   const raw = readFile();
   const data = deepMerge(defaultSystemConfig, raw);
 
-  let currentVersion: number = (raw[META_KEY] as number) ?? 0;
-  const pending = migrations
-    .filter((m) => m.version > currentVersion)
-    .sort((a, b) => a.version - b.version);
-  for (const m of pending) {
-    m.migrate(data);
-    currentVersion = m.version;
-  }
-  if (pending.length > 0) {
-    (data as unknown as Record<string, unknown>)[META_KEY] = currentVersion;
-  }
+  const currentVersion: number = (raw[META_KEY] as number) ?? 0;
+  applyPendingMigrations(data, currentVersion);
 
   // 初始化立即落盘
   flushImmediate(data);
@@ -125,10 +117,13 @@ export const store = {
     flush(data);
   },
 
-  /** 用导入的配置替换当前配置 */
-  replaceAll(input: unknown): void {
-    const raw = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
-    data = deepMerge(defaultSystemConfig, raw);
+  /**
+   * 用导入的配置替换当前配置
+   * @param input - 待导入的主进程配置对象
+   * @param options - 替换选项
+   */
+  replaceAll(input: unknown, options?: ConfigReplaceOptions): void {
+    data = buildReplacedConfig(data, input, options);
     flushImmediate(data);
   },
 

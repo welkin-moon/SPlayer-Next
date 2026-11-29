@@ -9,6 +9,12 @@ import type {
   TaskbarLyricSettings,
 } from "@shared/types/settings";
 import type {
+  ConfigExportRequest,
+  ConfigExportResult,
+  ConfigImportResult,
+  ConfigReplaceOptions,
+} from "@shared/config/backup";
+import type {
   PluginInfo,
   PluginGrant,
   PluginResolveUrlArgs,
@@ -103,14 +109,11 @@ const api = {
     set: (keyPath: string, value: unknown) => ipcRenderer.invoke("config:set", keyPath, value),
     getAll: () => ipcRenderer.invoke("config:getAll"),
     reset: () => ipcRenderer.invoke("config:reset"),
-    replaceAll: (config: unknown) => ipcRenderer.invoke("config:replaceAll", config),
-    exportToFile: (
-      payload: unknown,
-    ): Promise<{ ok: boolean; reason?: "canceled" | "writeFailed" }> =>
-      ipcRenderer.invoke("config:exportToFile", payload),
-    importFromFile: (): Promise<
-      { ok: true; data: unknown } | { ok: false; reason: "canceled" | "readFailed" | "parseFailed" }
-    > => ipcRenderer.invoke("config:importFromFile"),
+    replaceAll: (config: unknown, options?: ConfigReplaceOptions) =>
+      ipcRenderer.invoke("config:replaceAll", config, options),
+    exportToFile: (request: ConfigExportRequest): Promise<ConfigExportResult> =>
+      ipcRenderer.invoke("config:exportToFile", request),
+    importFromFile: (): Promise<ConfigImportResult> => ipcRenderer.invoke("config:importFromFile"),
   },
   player: {
     /**

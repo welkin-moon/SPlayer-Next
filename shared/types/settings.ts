@@ -1,6 +1,12 @@
 import type { OnlineQualityLevel, PluginsConfig } from "./plugin";
 import type { HotkeyConfig } from "./hotkey";
 import type { DownloadLyricFormat, DownloadFolderScheme } from "./download";
+import type {
+  ConfigExportRequest,
+  ConfigExportResult,
+  ConfigImportResult,
+  ConfigReplaceOptions,
+} from "../config/backup";
 
 /** 支持的语言代码 */
 export type LocaleCode = "zh-CN" | "en-US";
@@ -573,11 +579,9 @@ export interface ConfigApi {
   /** 重置为默认值 */
   reset: () => Promise<void>;
   /** 整盘替换主进程配置 */
-  replaceAll: (config: unknown) => Promise<void>;
+  replaceAll: (config: unknown, options?: ConfigReplaceOptions) => Promise<void>;
   /** 写入用户选择的备份文件 */
-  exportToFile: (payload: unknown) => Promise<{ ok: boolean; reason?: "canceled" | "writeFailed" }>;
-  /** 读取用户选择的备份文件 */
-  importFromFile: () => Promise<
-    { ok: true; data: unknown } | { ok: false; reason: "canceled" | "readFailed" | "parseFailed" }
-  >;
+  exportToFile: (request: ConfigExportRequest) => Promise<ConfigExportResult>;
+  /** 读取并校验用户选择的备份文件，返回清洗后的载荷与预览信息 */
+  importFromFile: () => Promise<ConfigImportResult>;
 }
