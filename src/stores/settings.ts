@@ -253,6 +253,9 @@ export const useSettingsStore = defineStore(
     /** 任务栏歌词窗口是否打开；由主进程广播 */
     const isTaskbarLyricOpen = ref(false);
 
+    /** 桌面小组件窗口是否打开；由主进程广播 */
+    const isDesktopWidgetOpen = ref(false);
+
     /**
      * 深合并：嵌套对象原地 mutate，叶子值不变就不写
      * 避免浅 Object.assign 替换嵌套引用，导致依赖路径的 watcher 误触
@@ -308,6 +311,14 @@ export const useSettingsStore = defineStore(
       window.api.window.onTaskbarLyricVisibilityChange((open) => {
         isTaskbarLyricOpen.value = open;
       }),
+      // 订阅桌面小组件配置变化
+      window.api.desktopWidget.onConfigChange((next) => {
+        Object.assign(system.desktopWidget, next as object);
+      }),
+      // 订阅桌面小组件窗口开关状态
+      window.api.window.onDesktopWidgetVisibilityChange((open) => {
+        isDesktopWidgetOpen.value = open;
+      }),
     ];
 
     onScopeDispose(() => {
@@ -332,6 +343,12 @@ export const useSettingsStore = defineStore(
       .isTaskbarLyricOpen()
       .then((open) => {
         isTaskbarLyricOpen.value = open;
+      })
+      .catch(() => {});
+    window.api.window
+      .isDesktopWidgetOpen()
+      .then((open) => {
+        isDesktopWidgetOpen.value = open;
       })
       .catch(() => {});
 
@@ -374,6 +391,7 @@ export const useSettingsStore = defineStore(
       isDesktopLyricOpen,
       isDynamicIslandOpen,
       isTaskbarLyricOpen,
+      isDesktopWidgetOpen,
       syncSystem,
       setSystem,
       afterLocalChange,

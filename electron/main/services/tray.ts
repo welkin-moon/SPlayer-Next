@@ -7,6 +7,7 @@ import { t } from "@main/utils/i18n";
 import { trayLog } from "@main/utils/logger";
 import {
   toggleDesktopLyricWindow,
+  toggleDesktopWidgetWindow,
   toggleDynamicIslandWindow,
   toggleTaskbarLyricWindow,
   focusMainWindow,
@@ -23,6 +24,7 @@ let shuffleMode: ShuffleMode = "off";
 let desktopLyricOpen = false;
 let dynamicIslandOpen = false;
 let taskbarLyricOpen = false;
+let desktopWidgetOpen = false;
 
 const repeatLabel = (mode: RepeatMode): string =>
   ({ list: t("repeatList"), one: t("repeatOne") })[mode];
@@ -129,6 +131,11 @@ const buildMenu = (): Menu => {
           },
         ]
       : []),
+    {
+      label: desktopWidgetOpen ? t("closeDesktopWidget") : t("openDesktopWidget"),
+      icon: menuIcon("music"),
+      click: () => toggleDesktopWidgetWindow(),
+    },
     { type: "separator" },
     {
       label: t("quit"),
@@ -233,6 +240,16 @@ export const setTrayTaskbarLyric = (open: boolean): void => {
   if (!isWin) return;
   if (taskbarLyricOpen === open) return;
   taskbarLyricOpen = open;
+  refreshTray();
+};
+
+/**
+ * 同步桌面小组件窗口开关状态到托盘
+ * @param open - 是否已打开
+ */
+export const setTrayDesktopWidget = (open: boolean): void => {
+  if (desktopWidgetOpen === open) return;
+  desktopWidgetOpen = open;
   refreshTray();
 };
 

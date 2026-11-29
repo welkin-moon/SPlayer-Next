@@ -1,0 +1,14 @@
+{
+  "name": "desktop-widget",
+  "version": "0.1.0",
+  "main": "desktop-widget.node",
+  "types": "index.d.ts",
+  "napi": {
+    "binaryName": "desktop-widget",
+    "triples": {}
+  },
+  "scripts": {
+    "build": "napi build --release --no-const-enum",
+    "build:debug": "napi build --no-const-enum"
+  }
+}

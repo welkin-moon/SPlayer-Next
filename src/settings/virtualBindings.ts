@@ -39,4 +39,13 @@ export const virtualBindings: Record<string, VirtualBinding> = {
       window.api.window.toggleTaskbarLyric().catch(() => {});
     },
   },
+  /** 桌面小组件窗口 */
+  isDesktopWidgetOpen: {
+    get: () => useSettingsStore().isDesktopWidgetOpen,
+    set: (v) => {
+      const store = useSettingsStore();
+      if (v === store.isDesktopWidgetOpen) return;
+      window.api.window.toggleDesktopWidget().catch(() => {});
+    },
+  },
 };

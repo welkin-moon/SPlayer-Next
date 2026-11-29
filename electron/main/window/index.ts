@@ -1,6 +1,7 @@
 import { store } from "@main/store";
 import { isWin } from "@main/utils/config";
 import { createDesktopLyricWindow } from "./desktopLyric";
+import { createDesktopWidgetWindow } from "./desktopWidget";
 import { createDynamicIslandWindow } from "./dynamicIsland";
 import { createTaskbarLyricWindow } from "./taskbarLyric";
 
@@ -54,6 +55,18 @@ export {
   applyTaskbarLyricLayout,
   updateTaskbarLyricContentWidth,
 } from "./taskbarLyric";
+export {
+  createDesktopWidgetWindow,
+  closeDesktopWidgetWindow,
+  toggleDesktopWidgetWindow,
+  getDesktopWidgetWindow,
+  applyDesktopWidgetLock,
+  applyDesktopWidgetPinMode,
+  applyDesktopWidgetPreset,
+  moveDesktopWidgetWindow,
+  saveDesktopWidgetState,
+  showDesktopWidgetContextMenu,
+} from "./desktopWidget";
 
 /** 恢复歌词相关窗口 */
 export const restoreLyricWindows = (): void => {
@@ -62,4 +75,5 @@ export const restoreLyricWindows = (): void => {
   if (isWin && store.get("windowStates.taskbarLyric.visible")) {
     createTaskbarLyricWindow();
   }
+  if (store.get("windowStates.desktopWidget.visible")) createDesktopWidgetWindow();
 };

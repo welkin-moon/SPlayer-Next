@@ -110,6 +110,12 @@ export const HOTKEY_ACTIONS: HotkeyActionMeta[] = [
     allowGlobal: true,
   },
   {
+    id: "window.toggleDesktopWidget",
+    labelKey: "settings.hotkeys.actions.toggleDesktopWidget",
+    defaultBinding: { inApp: "CommandOrControl+Shift+W", global: null },
+    allowGlobal: true,
+  },
+  {
     id: "view.openPlayer",
     labelKey: "settings.hotkeys.actions.openPlayer",
     defaultBinding: { inApp: "CommandOrControl+Enter", global: null },

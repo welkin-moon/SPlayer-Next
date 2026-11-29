@@ -29,8 +29,10 @@ import {
   recoverFromSourceFailure,
   refreshDevices,
   restartCurrentTrack,
+  seek,
   setRepeatMode,
   setShuffleMode,
+  setVolume,
   trySmartTransition,
 } from "./index";
 
@@ -101,6 +103,12 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       break;
     case "seek":
       markSeek(event.data.position);
+      break;
+    case "seekTo":
+      await seek(event.data.position);
+      break;
+    case "setVolume":
+      await setVolume(event.data.volume);
       break;
     case "transition":
       status.transitioning = event.data.active;

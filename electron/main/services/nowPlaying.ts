@@ -19,6 +19,10 @@ type NowPlayingEvents = {
   "position-sync": [NowPlayingPositionSync];
   /** 当前曲目歌词偏移变化 */
   "lyric-offset-change": [NowPlayingLyricOffsetSync];
+  /** 当前曲目喜欢状态变化 */
+  "like-change": [{ liked: boolean }];
+  /** 当前播放器音量变化 */
+  "volume-change": [{ volume: number }];
 };
 
 /** 当前歌曲轻量信息 */
@@ -53,6 +57,10 @@ let playState: PlayerState = "idle";
 let playSpeed = 1.0;
 /** 当前曲目对应的歌词偏移（ms，正值为歌词提前） */
 let currentLyricOffsetMs = 0;
+/** 当前曲目喜欢状态 */
+let currentLiked = false;
+/** 当前播放器线性音量（0.0 ~ 1.0） */
+let currentVolume = Number.isFinite(store.get("player.volume")) ? store.get("player.volume") : 1;
 
 /** 内部事件总线 */
 const emitter = new EventEmitter<NowPlayingEvents>();
@@ -206,6 +214,28 @@ export const setLyricOffset = (trackId: string, offsetMs: number): void => {
   }
 };
 
+/**
+ * 同步当前曲目喜欢状态
+ * @param liked - 是否已喜欢
+ */
+export const setLikeState = (liked: boolean): void => {
+  if (currentLiked === liked) return;
+  currentLiked = liked;
+  emitter.emit("like-change", { liked });
+};
+
+/**
+ * 同步当前播放器线性音量
+ * @param volume - 音量值（0.0 ~ 1.0）
+ */
+export const setVolumeState = (volume: number): void => {
+  if (!Number.isFinite(volume)) return;
+  const clamped = Math.max(0, Math.min(1, volume));
+  if (Math.abs(currentVolume - clamped) < 1e-4) return;
+  currentVolume = clamped;
+  emitter.emit("volume-change", { volume: clamped });
+};
+
 /** 拉取当前完整状态 */
 export const snapshot = (): NowPlayingSnapshot => ({
   track: currentTrack,
@@ -216,6 +246,8 @@ export const snapshot = (): NowPlayingSnapshot => ({
   state: playState,
   speed: playSpeed,
   lyricOffsetMs: currentLyricOffsetMs,
+  liked: currentLiked,
+  volume: currentVolume,
   // 用 position 的成立时刻，接收端据此补偿其过期时长
   sendTimestamp: lastPositionAt || Date.now(),
 });
@@ -277,4 +309,16 @@ export const onLyricOffsetChange = (
 ): (() => void) => {
   emitter.on("lyric-offset-change", listener);
   return () => emitter.off("lyric-offset-change", listener);
+};
+
+/** 订阅当前曲目喜欢状态变化 */
+export const onLikeChange = (listener: (data: { liked: boolean }) => void): (() => void) => {
+  emitter.on("like-change", listener);
+  return () => emitter.off("like-change", listener);
+};
+
+/** 订阅当前播放器音量变化 */
+export const onVolumeChange = (listener: (data: { volume: number }) => void): (() => void) => {
+  emitter.on("volume-change", listener);
+  return () => emitter.off("volume-change", listener);
 };

@@ -757,6 +757,7 @@ export const registerPlayerIpc = (): void => {
     try {
       getPlayer().setVolume(volume);
       mediaService.setVolume(volume);
+      nowPlaying.setVolumeState(volume);
       return { success: true };
     } catch (error) {
       return fail(ErrorCode.UNKNOWN, error);
@@ -1015,15 +1016,16 @@ export const registerPlayerIpc = (): void => {
     });
   });
 
-  // 渲染进程同步当前歌曲喜欢状态到托盘与缩略图工具栏
+  // 渲染进程同步当前歌曲喜欢状态到托盘、缩略图工具栏与外部小组件
   ipcMain.on("player:syncLikeState", (_event, liked: boolean) => {
     setTrayLikeState(liked);
     getThumbar()?.updateLike(liked);
+    nowPlaying.setLikeState(liked);
   });
 
   // 转发渲染端发起的播放控制
-  ipcMain.on("player:dispatch", (_event, type: string) => {
-    sendToMain("player:event", { type });
+  ipcMain.on("player:dispatch", (_event, type: string, data?: unknown) => {
+    sendToMain("player:event", data === undefined ? { type } : { type, data });
   });
 
   // 系统媒体事件处理
