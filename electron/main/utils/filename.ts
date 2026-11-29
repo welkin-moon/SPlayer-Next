@@ -86,6 +86,7 @@ const MIME_EXT: Record<string, string> = {
   "audio/aac": ".aac",
   "audio/ogg": ".ogg",
   "audio/opus": ".opus",
+  "audio/webm": ".webm",
   "audio/wav": ".wav",
   "audio/x-wav": ".wav",
 };
@@ -98,6 +99,7 @@ const KNOWN_EXTS = new Set([
   ".aac",
   ".ogg",
   ".opus",
+  ".webm",
   ".wav",
   ".ape",
   ".wv",

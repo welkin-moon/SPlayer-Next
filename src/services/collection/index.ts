@@ -4,6 +4,7 @@ import { loadLocalCollection } from "./local";
 import { loadNeteaseCollection } from "./netease";
 import { loadQQMusicCollection } from "./qqmusic";
 import { loadKugouCollection } from "./kugou";
+import { loadYTMusicCollection } from "./ytmusic";
 import { loadStreamingCollection } from "./streaming";
 import type { LoadCollectionOptions } from "./types";
 
@@ -18,5 +19,6 @@ export const loadCollection = async (
   if (source === "netease") return loadNeteaseCollection(type, id, options);
   if (source === "qqmusic") return loadQQMusicCollection(type, id, options);
   if (source === "kugou") return loadKugouCollection(type, id, options);
+  if (source === "ytmusic") return loadYTMusicCollection(type, id, options);
   options.onUpdate(null);
 };

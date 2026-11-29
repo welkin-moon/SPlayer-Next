@@ -1058,6 +1058,7 @@
       "qqmusic": "优先 QM",
       "kugou": "优先 KG",
       "netease": "优先 NCM",
+      "ytmusic": "优先 YTM",
       "self": "跟随自身"
     },
     "lyricSourceOrder": {
@@ -1861,6 +1862,9 @@
     "kgAccount": {
       "label": "酷狗音乐账号"
     },
+    "ytmAccount": {
+      "label": "YouTube Music 账号"
+    },
     "platformLogin": {
       "title": "登录 {name} 账号",
       "desc": "登录后可获取对应平台播放地址",
@@ -1875,12 +1879,16 @@
       "logoutConfirm": "确定要退出当前 {name} 账号（{user}）吗？",
       "cookieTitle": "设置 {name} Cookie",
       "cookiePlaceholder": "请输入 Cookie",
+      "ytmusicCookieHint": "请在浏览器登录 music.youtube.com，使用 Cookie-Editor 的「Export → Header String / JSON」、Netscape cookies.txt，或从开发者工具复制完整的 Cookie 请求头（仅粘贴单个 SAPISID 值无法登录）",
       "toast": {
         "loginSuccess": "{name} 登录成功：{user}",
         "loginFailed": "{name} 登录失败，请重试",
         "logoutDone": "已退出 {name} 登录",
         "cookieSuccess": "{name} Cookie 设置成功",
-        "cookieInvalid": "Cookie 无效，请检查后重试"
+        "cookieInvalid": "Cookie 无效，请检查后重试",
+        "missingSapisid": "未检测到 SAPISID，请粘贴完整的 Cookie 请求头或 Cookie-Editor 导出的 JSON",
+        "incompleteCookie": "Cookie 不完整（缺少 SID 等会话字段），请导出全部 Cookie 而非仅复制 SAPISID",
+        "networkError": "网络或代理连接失败，无法验证登录状态"
       }
     },
     "rememberWindowState": {
@@ -1936,6 +1944,30 @@
       "description": "测试代理配置是否可以正常连通",
       "success": "该代理可正常使用",
       "failed": "代理测试失败，请检查配置"
+    },
+    "ytmusicProxyMode": {
+      "label": "YouTube Music 独立代理",
+      "description": "仅为 YouTube Music 请求、播放和下载配置代理，不影响网易云 / QQ / 酷狗",
+      "follow": "跟随全局代理",
+      "direct": "直连（不使用代理）",
+      "http": "独立 HTTP 代理",
+      "https": "独立 HTTPS 代理",
+      "socks5": "独立 SOCKS5 代理"
+    },
+    "ytmusicProxyHost": {
+      "label": "YTM 代理服务器地址",
+      "description": "填写 YouTube Music 专用代理地址，例如 127.0.0.1",
+      "placeholder": "127.0.0.1"
+    },
+    "ytmusicProxyPort": {
+      "label": "YTM 代理服务器端口",
+      "description": "填写 YouTube Music 专用代理端口，例如 7890"
+    },
+    "ytmusicProxyTest": {
+      "label": "测试 YTM 代理",
+      "description": "测试当前配置是否可正常连通 YouTube Music",
+      "success": "YouTube Music 代理连通正常",
+      "failed": "YouTube Music 代理测试失败，请检查配置"
     },
     "neteaseRealIp": {
       "label": "使用真实IP地址",

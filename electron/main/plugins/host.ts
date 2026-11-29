@@ -184,8 +184,11 @@ export const dispatchHostCall = async (
         data = searchLibrary(args[0] as string, args[1] as number | undefined);
         break;
       case "api.call": {
-        const platform = z.enum(["netease", "qqmusic", "kugou"]).parse(args[0]);
+        const platform = z.enum(["netease", "qqmusic", "kugou", "ytmusic"]).parse(args[0]);
         const name = z.string().min(1).max(256).parse(args[1]);
+        if (platform === "ytmusic" && name === "user_detail") {
+          throw new Error("Host API does not expose ytmusic.user_detail to plugins");
+        }
         const params = z.record(z.string(), z.unknown()).parse(args[2] ?? {});
         // 业务接口完整复用，但不能把宿主登录态发送到插件指定的服务器。
         for (const key of ["cookie", "domain", "proxy", "headers"]) {

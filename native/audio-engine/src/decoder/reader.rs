@@ -42,7 +42,13 @@ pub(super) fn open_source(
     cancel_handle: HttpCancelHandle,
 ) -> Result<(AudioReader, Option<HttpCancelHandle>)> {
     let (reader, cancel) = if source.starts_with("http://") || source.starts_with("https://") {
-        let proxy = HTTP_PROXY.read().clone();
+        let is_loopback =
+            source.starts_with("http://127.0.0.1:") || source.starts_with("http://[::1]:");
+        let proxy = if is_loopback {
+            HttpProxy::Direct
+        } else {
+            HTTP_PROXY.read().clone()
+        };
         let http = HttpAudioSource::new_with_proxy(source, &cancel_handle, &proxy)?;
         let reader = AudioReader::new(AudioInput::new(http)?)
             .with_context(|| format!("打开网络音频失败: {source}"))?;

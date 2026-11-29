@@ -8,11 +8,12 @@ import { useUserStore } from "@/stores/user";
 import { resolveNeteaseUrl } from "@/apis/song/netease";
 import { resolveQQMusicUrl } from "@/apis/song/qqmusic";
 import { resolveKugouUrl } from "@/apis/song/kugou";
+import { resolveYTMusicUrl } from "@/apis/song/ytmusic";
 import { ErrorCode } from "@shared/types/errors";
 import { handleError } from "@/utils/errors";
 
 /** 在线平台 source → 插件 source key */
-const PLATFORM_TO_PLUGIN_SOURCE: Record<Platform, string> = {
+const PLATFORM_TO_PLUGIN_SOURCE: Partial<Record<Platform, string>> = {
   netease: "wy",
   qqmusic: "tx",
   kugou: "kg",
@@ -129,7 +130,7 @@ export interface ResolveTrackSourceOptions {
  * @param source - 要检查的 source
  */
 const isOnlinePlatform = (source: TrackSource): source is Platform =>
-  source === "netease" || source === "qqmusic" || source === "kugou";
+  source === "netease" || source === "qqmusic" || source === "kugou" || source === "ytmusic";
 
 /**
  * 派生缓存键
@@ -362,6 +363,18 @@ const resolveOnlineUrl = async (
       officialErrorCode = resolved.errorCode;
     } catch (err) {
       console.warn("[audio-source] official Kugou URL resolve failed:", err);
+      officialErrorCode = ErrorCode.NETWORK_ERROR;
+    }
+  }
+  if (track.source === "ytmusic" && !options.skipOfficialOnline) {
+    try {
+      const resolved = await resolveYTMusicUrl(track, songLevel);
+      if (resolved.available) {
+        return { ok: true, url: resolved.url, isTrial: false, provider: "official" };
+      }
+      officialErrorCode = resolved.errorCode;
+    } catch (err) {
+      console.warn("[audio-source] official YTMusic URL resolve failed:", err);
       officialErrorCode = ErrorCode.NETWORK_ERROR;
     }
   }

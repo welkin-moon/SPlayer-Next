@@ -39,6 +39,19 @@ const otherCategory: SettingCategory = {
             "settings.platformLogin.manualCookie",
           ],
         },
+        {
+          key: "ytmAccount",
+          type: "custom",
+          component: PlatformAccount,
+          componentProps: { platform: "ytmusic" },
+          fullWidth: true,
+          descriptionKey: "settings.platformLogin.desc",
+          keywords: [
+            "settings.platformLogin.title",
+            "settings.platformLogin.desc",
+            "settings.platformLogin.manualCookie",
+          ],
+        },
       ],
     },
     {

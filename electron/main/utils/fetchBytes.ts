@@ -5,6 +5,23 @@
  * 而渲染层的 Blob 跨进程传输不方便。
  */
 import { net } from "electron";
+import { fetchWithYTMusicProxy, isYTMusicProxyDedicated } from "@main/utils/proxy";
+
+/** 需要遵循 YouTube Music 独立代理策略的封面图域名后缀 */
+const YTMUSIC_COVER_HOST_SUFFIXES = [".googleusercontent.com", ".ytimg.com", "music.youtube.com"];
+
+const isYTMusicCoverUrl = (rawUrl: string): boolean => {
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return YTMUSIC_COVER_HOST_SUFFIXES.some((s) =>
+      s.startsWith(".") ? host.endsWith(s) : host === s,
+    );
+  } catch {
+    return false;
+  }
+};
 
 /** 默认 15s 超时 */
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -29,7 +46,10 @@ export const fetchBytes = async (
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await net.fetch(url, { signal: controller.signal });
+    const res =
+      isYTMusicProxyDedicated() && isYTMusicCoverUrl(url)
+        ? await fetchWithYTMusicProxy(url, { signal: controller.signal })
+        : await net.fetch(url, { signal: controller.signal });
     if (!res.ok || !res.body) return null;
     if (requireImage) {
       // octet-stream / 缺失类型常见于未配 MIME 的反代与自建流媒体服务器，封面场景放行；

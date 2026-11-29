@@ -354,7 +354,7 @@ const playbackContext = computed<PlaybackContext>(() => ({
         <div class="shrink-0 flex items-center">
           <div
             class="transition-[width] duration-200 ease-out motion-reduce:transition-none"
-            :class="pluginSources.length ? 'w-56' : 'w-40'"
+            :style="{ width: `${platformTabs.length * 56}px` }"
           >
             <STabs
               :model-value="selectedPlatform"

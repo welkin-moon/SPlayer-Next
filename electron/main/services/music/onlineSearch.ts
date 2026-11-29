@@ -1,12 +1,15 @@
 import { callKugou } from "@main/apis/kugou";
 import { callNetease } from "@main/apis/netease";
 import { callQQMusic } from "@main/apis/qqmusic";
+import { callYTMusic } from "@main/apis/ytmusic";
 import type { Track } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
 import type { NeteaseSong } from "@shared/types/platform/netease";
 import type { QMSong } from "@shared/types/platform/qqmusic";
 import type { KGSong } from "@shared/types/platform/kugou";
+import type { YTMSearchResponse } from "@shared/types/platform/ytmusic";
 import type { OnlineSearchResult } from "@shared/types/music";
+import { ytmSongToTrack } from "@shared/utils/ytmusicTrack";
 
 const sizedNeteaseCover = (url: string | undefined, size: number): string | undefined =>
   url ? `${url}${url.includes("?param=") ? "" : `?param=${size}y${size}`}` : undefined;
@@ -151,6 +154,25 @@ export const searchOnlineTracks = async (
     if (body.code !== 200) throw new Error(body.message ?? "QQ Music search failed");
     const songs = body.songs ?? [];
     return result(platform, page, limit, body.total ?? songs.length, songs.map(qqMusicToTrack));
+  }
+
+  if (platform === "ytmusic") {
+    const body = await callYTMusic<YTMSearchResponse>("search", {
+      keywords: query,
+      type: "songs",
+      page,
+      limit,
+    });
+    if (body.code !== 200) throw new Error(body.message ?? "YTMusic search failed");
+    const songs = body.songs ?? [];
+    const tracks = songs.map(ytmSongToTrack);
+    return {
+      platform,
+      page,
+      total: body.total ?? tracks.length,
+      hasMore: body.hasMore ?? (page - 1) * limit + tracks.length < (body.total ?? tracks.length),
+      tracks,
+    };
   }
 
   const body = (await callKugou("search", { keywords: query, page, limit })) as {

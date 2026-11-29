@@ -166,6 +166,11 @@ export const defaultSystemConfig: SystemConfig = {
       host: "127.0.0.1",
       port: 7890,
     },
+    ytmusicProxy: {
+      mode: "follow",
+      host: "127.0.0.1",
+      port: 7890,
+    },
     neteaseScrobbleEnabled: false,
     neteaseScrobbleMode: "legacy",
     registerOrpheusProtocol: false,

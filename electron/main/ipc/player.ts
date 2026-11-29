@@ -22,6 +22,8 @@ import * as streamingPlayback from "@main/services/streaming/playback";
 import { invalidateStreamingSession } from "@main/services/streaming/adapters/resolve";
 import { fetchBytes } from "@main/utils/fetchBytes";
 import { getPlayer, resetPlayer, onPlayerCreated, onPlayerReset } from "@main/services/engine";
+import { createYTMusicStreamRelayUrl } from "@main/apis/ytmusic/core/streamProxy";
+import { isTrustedAudioStreamUrl } from "@main/apis/ytmusic/core/stream";
 import { playerControl } from "@main/services/playerControl";
 import {
   cancelPendingReinit,
@@ -411,7 +413,10 @@ export const registerPlayerIpc = (): void => {
       preference?: TransitionPreference,
       options?: AutoMixPrepareOptions,
     ): Promise<PreparedTrackResult> => {
-      const ready = await prepareNextTrack(id, source, startMs, preference, options);
+      const preparedSource = isTrustedAudioStreamUrl(source)
+        ? await createYTMusicStreamRelayUrl(source)
+        : source;
+      const ready = await prepareNextTrack(id, preparedSource, startMs, preference, options);
       const plan = ready ? getPreparedAutoMixPlan(id) : undefined;
       return {
         ready,
@@ -567,6 +572,10 @@ export const registerPlayerIpc = (): void => {
           : undefined;
       if (seq !== loadSeq || inst !== getPlayer()) return fail(ErrorCode.LOAD_SUPERSEDED);
       source = streamingSource?.url ?? source;
+      if (authoritative?.source === "ytmusic" && /^https?:\/\//i.test(source)) {
+        source = await createYTMusicStreamRelayUrl(source);
+        if (seq !== loadSeq || inst !== getPlayer()) return fail(ErrorCode.LOAD_SUPERSEDED);
+      }
       const loadingEvent = {
         type: "status",
         data: {

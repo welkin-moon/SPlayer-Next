@@ -17,6 +17,7 @@ import { ipcMain, dialog } from "electron";
 import * as netease from "@main/apis/common/lyric/netease";
 import * as qqmusic from "@main/apis/common/lyric/qqmusic";
 import * as kugou from "@main/apis/common/lyric/kugou";
+import * as ytmusic from "@main/apis/common/lyric/ytmusic";
 import {
   fetchTTML,
   fetchTTMLById,
@@ -87,6 +88,8 @@ const resolveById = async (
         return { ok: true, data: await qqmusic.getByPlatformId(id, undefined, prefetch) };
       case "kugou":
         return { ok: true, data: await kugou.getByPlatformId(id, track) };
+      case "ytmusic":
+        return { ok: true, data: await ytmusic.getByPlatformId(id) };
       default:
         return { ok: false, error: `unsupported platform: ${platform}` };
     }
@@ -106,6 +109,8 @@ const resolveByQuery = async (platform: Platform, track: Track): Promise<LyricMa
         return { ok: true, data: await qqmusic.getByQuery(track) };
       case "kugou":
         return { ok: true, data: await kugou.getByQuery(track) };
+      case "ytmusic":
+        return { ok: true, data: await ytmusic.getByQuery(track) };
       default:
         return { ok: false, error: `unsupported platform: ${platform}` };
     }
@@ -142,6 +147,11 @@ const searchSource = async (
       return (await kugou.searchCandidates(keyword)).map((song) => ({
         ...song,
         extra: song.extra.hash,
+      }));
+    case "ytmusic":
+      return (await ytmusic.searchCandidates(keyword)).map((song) => ({
+        ...song,
+        extra: song.extra.id,
       }));
     case "ttml":
       return searchTTMLCandidates(keyword, track);
