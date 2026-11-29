@@ -836,6 +836,7 @@
       "desktopLyric": "桌面歌词",
       "dynamicIsland": "灵动岛歌词",
       "taskbarLyric": "任务栏歌词",
+      "desktopWidget": "桌面小组件",
       "theme": "主题与颜色",
       "appearanceStyle": "外观风格",
       "layout": "布局",
@@ -1202,6 +1203,7 @@
         "toggleDesktopLyric": "切换桌面歌词",
         "toggleDynamicIsland": "切换灵动岛",
         "toggleTaskbarLyric": "切换任务栏歌词",
+        "toggleDesktopWidget": "切换桌面小组件",
         "openPlayer": "打开播放界面",
         "closePlayer": "关闭播放界面",
         "togglePlaylist": "展开 / 收起播放列表",
@@ -1643,6 +1645,51 @@
     "taskbarLyricWordByWord": {
       "label": "逐字高亮",
       "description": "按单词进度逐字渲染高亮"
+    },
+    "desktopWidgetEnabled": {
+      "label": "开启桌面小组件",
+      "description": "在桌面悬浮显示轻量播放控制与歌词卡片"
+    },
+    "desktopWidgetPreset": {
+      "label": "小组件尺寸",
+      "description": "切换桌面小组件的布局样式与默认大小",
+      "compact": "紧凑条",
+      "medium": "标准卡片",
+      "large": "大卡片"
+    },
+    "desktopWidgetTheme": {
+      "label": "外观主题",
+      "description": "选择小组件的毛玻璃表面风格",
+      "dark": "深色毛玻璃",
+      "light": "浅色毛玻璃",
+      "cover": "封面色调"
+    },
+    "desktopWidgetPinMode": {
+      "label": "窗口层级",
+      "description": "控制小组件置顶、常规展示或贴靠 Windows 桌面层（支持 Win+D 保留）",
+      "alwaysOnTop": "始终置顶",
+      "normal": "常规层级",
+      "desktop": "贴靠桌面层"
+    },
+    "desktopWidgetOpacity": {
+      "label": "卡片不透明度",
+      "description": "调节小组件背景表面的透明程度"
+    },
+    "desktopWidgetLocked": {
+      "label": "锁定位置",
+      "description": "禁止拖拽移动桌面小组件"
+    },
+    "desktopWidgetMagneticSnap": {
+      "label": "边缘磁吸",
+      "description": "拖拽靠近屏幕工作区边缘时自动吸附对齐"
+    },
+    "desktopWidgetShowLyric": {
+      "label": "显示同步歌词",
+      "description": "在标准卡片和大卡片中实时显示当前播放歌词"
+    },
+    "desktopWidgetShowTranslation": {
+      "label": "显示歌词翻译",
+      "description": "歌词包含翻译时一并展示译文"
     },
     "playerBgType": {
       "label": "背景样式",

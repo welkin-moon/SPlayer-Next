@@ -17,6 +17,7 @@ import { DownloadApi } from "@shared/types/download";
 import {
   WindowApi,
   DesktopLyricApi,
+  DesktopWidgetApi,
   DynamicIslandApi,
   TaskbarLyricApi,
 } from "@shared/types/window";
@@ -79,6 +80,7 @@ declare global {
       playlist: PlaylistApi;
       window: WindowApi;
       desktopLyric: DesktopLyricApi;
+      desktopWidget: DesktopWidgetApi;
       dynamicIsland: DynamicIslandApi;
       taskbarLyric: TaskbarLyricApi;
       nowPlaying: NowPlayingApi;

@@ -2,7 +2,12 @@ import os from "os";
 import type { PlaybackQueueSnapshot } from "@shared/types/music";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { electronAPI } from "@electron-toolkit/preload";
-import type { ExternalApiStatus, McpStatus, TaskbarLyricSettings } from "@shared/types/settings";
+import type {
+  DesktopWidgetSettings,
+  ExternalApiStatus,
+  McpStatus,
+  TaskbarLyricSettings,
+} from "@shared/types/settings";
 import type {
   PluginInfo,
   PluginGrant,
@@ -236,7 +241,7 @@ const api = {
     // 同步当前歌曲喜欢状态到主进程（供托盘菜单显示）
     syncLikeState: (liked: boolean) => ipcRenderer.send("player:syncLikeState", liked),
     // 广播播放控制事件到所有渲染进程
-    dispatch: (type: string) => ipcRenderer.send("player:dispatch", type),
+    dispatch: (type: string, data?: unknown) => ipcRenderer.send("player:dispatch", type, data),
     /**
      * 回传主窗口的队列查询结果
      * @param requestId - 队列查询标识
@@ -408,6 +413,15 @@ const api = {
     // 订阅任务栏歌词窗口开关状态
     onTaskbarLyricVisibilityChange: (callback: (open: boolean) => void) =>
       subscribe<boolean>("taskbarLyric:visibilityChange", callback),
+    // 切换桌面小组件窗口
+    toggleDesktopWidget: () => ipcRenderer.invoke("window:toggleDesktopWidget"),
+    // 关闭桌面小组件窗口
+    closeDesktopWidget: () => ipcRenderer.invoke("window:closeDesktopWidget"),
+    // 查询桌面小组件窗口是否打开
+    isDesktopWidgetOpen: () => ipcRenderer.invoke("window:isDesktopWidgetOpen"),
+    // 订阅桌面小组件窗口开关状态
+    onDesktopWidgetVisibilityChange: (callback: (open: boolean) => void) =>
+      subscribe<boolean>("desktopWidget:visibilityChange", callback),
     // 主窗口控制
     minimize: () => ipcRenderer.send("window:minimize"),
     toggleMaximize: () => ipcRenderer.send("window:toggleMaximize"),
@@ -468,6 +482,17 @@ const api = {
     // 订阅任务栏歌词配置变化
     onConfigChange: (callback: (config: TaskbarLyricSettings) => void) =>
       subscribe<TaskbarLyricSettings>("taskbarLyric:configChange", callback),
+  },
+  desktopWidget: {
+    // 订阅桌面小组件配置变化
+    onConfigChange: (callback: (config: DesktopWidgetSettings) => void) =>
+      subscribe<DesktopWidgetSettings>("desktopWidget:configChange", callback),
+    // 拖拽移动，尺寸由主进程权威缓存决定
+    move: (x: number, y: number) => ipcRenderer.send("desktopWidget:move", x, y),
+    // 拖拽结束后执行磁吸对齐并保存坐标
+    saveState: () => ipcRenderer.send("desktopWidget:saveState"),
+    // 弹出原生右键菜单
+    showContextMenu: () => ipcRenderer.send("desktopWidget:showContextMenu"),
   },
   plugins: {
     /**
@@ -650,6 +675,12 @@ const api = {
     // 订阅当前曲目歌词偏移变化
     onLyricOffsetChange: (callback: (data: unknown) => void) =>
       subscribe("nowPlaying:lyric-offset-change", callback),
+    // 订阅当前曲目喜欢状态变化
+    onLikeChange: (callback: (data: { liked: boolean }) => void) =>
+      subscribe<{ liked: boolean }>("nowPlaying:like-change", callback),
+    // 订阅当前播放器音量变化
+    onVolumeChange: (callback: (data: { volume: number }) => void) =>
+      subscribe<{ volume: number }>("nowPlaying:volume-change", callback),
   },
   motionCover: {
     // 解析曲目的动态封面

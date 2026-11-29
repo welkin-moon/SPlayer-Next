@@ -218,6 +218,35 @@ export interface TaskbarLyricSettings {
   fontFamily: string;
 }
 
+/** 桌面小组件尺寸预设 */
+export type DesktopWidgetPreset = "compact" | "medium" | "large";
+
+/** 桌面小组件外观主题 */
+export type DesktopWidgetTheme = "dark" | "light" | "cover";
+
+/** 桌面小组件层级模式 */
+export type DesktopWidgetPinMode = "alwaysOnTop" | "normal" | "desktop";
+
+/** 桌面小组件配置 */
+export interface DesktopWidgetSettings {
+  /** 尺寸预设：compact 紧凑条 / medium 标准卡片 / large 大卡片 */
+  preset: DesktopWidgetPreset;
+  /** 外观主题：dark 深色毛玻璃 / light 浅色毛玻璃 / cover 封面色调 */
+  theme: DesktopWidgetTheme;
+  /** 窗口层级模式：alwaysOnTop 置顶 / normal 常规 / desktop 贴靠桌面层 */
+  pinMode: DesktopWidgetPinMode;
+  /** 卡片不透明度（0.4 ~ 1.0） */
+  opacity: number;
+  /** 锁定位置，禁止拖拽移动 */
+  locked: boolean;
+  /** 靠近屏幕工作区边缘时自动磁吸对齐 */
+  magneticSnap: boolean;
+  /** 在标准与大卡片中显示同步歌词 */
+  showLyric: boolean;
+  /** 显示歌词翻译 */
+  showTranslation: boolean;
+}
+
 /** 音乐库配置 */
 export interface LibrarySettings {
   /** 扫描目录列表 */
@@ -424,12 +453,20 @@ export interface TaskbarLyricWindowState {
   visible: boolean;
 }
 
+/** 桌面小组件窗口几何 */
+export interface DesktopWidgetWindowState {
+  x: number | null;
+  y: number | null;
+  visible: boolean;
+}
+
 /** 窗口几何状态 */
 export interface WindowStates {
   main: MainWindowState;
   desktopLyric: DesktopLyricWindowState;
   dynamicIsland: DynamicIslandWindowState;
   taskbarLyric: TaskbarLyricWindowState;
+  desktopWidget: DesktopWidgetWindowState;
 }
 
 /** 应用更新通道候选值，同时作为运行时校验名单 */
@@ -466,6 +503,8 @@ export interface SystemConfig {
   dynamicIsland: DynamicIslandSettings;
   /** 任务栏歌词配置（仅 Windows） */
   taskbarLyric: TaskbarLyricSettings;
+  /** 桌面小组件配置 */
+  desktopWidget: DesktopWidgetSettings;
   /** 在线歌词服务配置 */
   lyric: OnlineLyricSettings;
   /** 本地歌词配置 */

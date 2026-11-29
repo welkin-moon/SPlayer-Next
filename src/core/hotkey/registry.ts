@@ -69,6 +69,10 @@ export const buildRegistry = (): void => {
   handlers.set("window.toggleTaskbarLyric", () => {
     window.api.window.toggleTaskbarLyric().catch(() => {});
   });
+  // 桌面小组件
+  handlers.set("window.toggleDesktopWidget", () => {
+    window.api.window.toggleDesktopWidget().catch(() => {});
+  });
   // 打开播放器
   handlers.set("view.openPlayer", () => {
     setPlayerExpanded(true);

@@ -6,6 +6,7 @@ import {
   getMainWindow,
   focusMainWindow,
   getDesktopLyricWindow,
+  getDesktopWidgetWindow,
   getDynamicIslandWindow,
   getTaskbarLyricWindow,
 } from "@main/window";
@@ -61,6 +62,7 @@ const logProcessMemory = (): void => {
     ["desktop-lyric", getDesktopLyricWindow()],
     ["dynamic-island", getDynamicIslandWindow()],
     ["taskbar-lyric", getTaskbarLyricWindow()],
+    ["desktop-widget", getDesktopWidgetWindow()],
   ];
   for (const [name, win] of namedWindows) {
     if (win && !win.isDestroyed()) windowPids.set(win.webContents.getOSProcessId(), name);

@@ -1,6 +1,16 @@
-import type { SystemConfig } from "../types/settings";
+import type { DesktopWidgetPreset, SystemConfig } from "../types/settings";
 import { defaultPluginsConfig } from "./plugin-api";
 import { defaultHotkeyConfig } from "./hotkeys";
+
+/** 桌面小组件各尺寸预设对应的逻辑像素尺寸 */
+export const DESKTOP_WIDGET_PRESET_SIZES: Record<
+  DesktopWidgetPreset,
+  { width: number; height: number }
+> = {
+  compact: { width: 320, height: 88 },
+  medium: { width: 340, height: 160 },
+  large: { width: 320, height: 320 },
+};
 
 /**
  * 灵动岛基准高度（缩放比例 = 1 时的物理像素，等于"主行高度")
@@ -94,6 +104,16 @@ export const defaultSystemConfig: SystemConfig = {
     fontSize: 14,
     fontWeight: 400,
     fontFamily: "",
+  },
+  desktopWidget: {
+    preset: "medium",
+    theme: "dark",
+    pinMode: "alwaysOnTop",
+    opacity: 0.92,
+    locked: false,
+    magneticSnap: true,
+    showLyric: true,
+    showTranslation: false,
   },
   lyric: {
     enableOnlineTTMLLyric: false,
@@ -197,6 +217,11 @@ export const defaultSystemConfig: SystemConfig = {
       visible: false,
     },
     taskbarLyric: {
+      visible: false,
+    },
+    desktopWidget: {
+      x: null,
+      y: null,
       visible: false,
     },
   },

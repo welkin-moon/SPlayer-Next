@@ -28,6 +28,9 @@ import {
   applyDynamicIslandNotchFusion,
   applyDynamicIslandNonOcclusive,
   applyTaskbarLyricLayout,
+  applyDesktopWidgetLock,
+  applyDesktopWidgetPinMode,
+  applyDesktopWidgetPreset,
 } from "@main/window";
 import { broadcast } from "@main/utils/broadcast";
 import { isWin } from "@main/utils/config";
@@ -36,7 +39,12 @@ import { startMcpServer, stopMcpServer } from "@main/services/mcp/http";
 import { setOrpheusProtocolRegistered } from "@main/services/orpheus";
 import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
-import { UPDATE_CHANNELS } from "@shared/types/settings";
+import {
+  UPDATE_CHANNELS,
+  type DesktopWidgetPinMode,
+  type DesktopWidgetPreset,
+} from "@shared/types/settings";
+import { clampWidgetOpacity } from "@main/window/desktopWidgetBounds";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
 
 /**
@@ -128,6 +136,20 @@ const applyConfigChange = (keyPath: string, value: unknown): void => {
     case "taskbarLyric.rightMargin":
       if (isWin) applyTaskbarLyricLayout();
       break;
+    case "desktopWidget.preset":
+      applyDesktopWidgetPreset(value as DesktopWidgetPreset);
+      break;
+    case "desktopWidget.pinMode":
+      applyDesktopWidgetPinMode(value as DesktopWidgetPinMode);
+      break;
+    case "desktopWidget.locked":
+      applyDesktopWidgetLock(value as boolean);
+      break;
+    case "desktopWidget.opacity": {
+      const clamped = clampWidgetOpacity(Number(value));
+      if (clamped !== value) store.set("desktopWidget.opacity", clamped);
+      break;
+    }
   }
   if (keyPath.startsWith("system.networkProxy")) {
     syncEngineProxy();
@@ -145,6 +167,10 @@ const applyConfigChange = (keyPath: string, value: unknown): void => {
   // 任务栏歌词配置变更广播到所有窗口（仅 Windows）
   if (isWin && keyPath.startsWith("taskbarLyric.")) {
     broadcast("taskbarLyric:configChange", store.get("taskbarLyric"));
+  }
+  // 桌面小组件配置变更广播到所有窗口
+  if (keyPath.startsWith("desktopWidget.")) {
+    broadcast("desktopWidget:configChange", store.get("desktopWidget"));
   }
 };
 

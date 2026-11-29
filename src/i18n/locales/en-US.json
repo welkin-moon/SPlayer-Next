@@ -836,6 +836,7 @@
       "desktopLyric": "Desktop Lyric",
       "dynamicIsland": "Dynamic Island Lyric",
       "taskbarLyric": "Taskbar Lyric",
+      "desktopWidget": "Desktop Widget",
       "theme": "Theme",
       "appearanceStyle": "Appearance Style",
       "layout": "Layout",
@@ -1202,6 +1203,7 @@
         "toggleDesktopLyric": "Toggle desktop lyric",
         "toggleDynamicIsland": "Toggle Dynamic Island",
         "toggleTaskbarLyric": "Toggle taskbar lyric",
+        "toggleDesktopWidget": "Toggle desktop widget",
         "openPlayer": "Open player view",
         "closePlayer": "Close player view",
         "togglePlaylist": "Show / hide playlist",
@@ -1643,6 +1645,51 @@
     "taskbarLyricWordByWord": {
       "label": "Word by Word",
       "description": "Render highlight progress per word"
+    },
+    "desktopWidgetEnabled": {
+      "label": "Enable Desktop Widget",
+      "description": "Show a floating mini player and lyric card on the desktop"
+    },
+    "desktopWidgetPreset": {
+      "label": "Widget Size",
+      "description": "Switch the desktop widget layout and size preset",
+      "compact": "Compact",
+      "medium": "Medium",
+      "large": "Large"
+    },
+    "desktopWidgetTheme": {
+      "label": "Theme",
+      "description": "Choose the frosted-glass surface appearance",
+      "dark": "Dark Glass",
+      "light": "Light Glass",
+      "cover": "Cover Tint"
+    },
+    "desktopWidgetPinMode": {
+      "label": "Window Layer",
+      "description": "Keep the widget always on top, normal, or pinned to the Windows desktop layer (survives Win+D)",
+      "alwaysOnTop": "Always on Top",
+      "normal": "Normal",
+      "desktop": "Pin to Desktop"
+    },
+    "desktopWidgetOpacity": {
+      "label": "Card Opacity",
+      "description": "Adjust the background surface opacity of the widget"
+    },
+    "desktopWidgetLocked": {
+      "label": "Lock Position",
+      "description": "Prevent dragging the desktop widget"
+    },
+    "desktopWidgetMagneticSnap": {
+      "label": "Magnetic Edge Snap",
+      "description": "Snap the widget to display work-area edges when dragged near them"
+    },
+    "desktopWidgetShowLyric": {
+      "label": "Show Synced Lyrics",
+      "description": "Display live lyrics in medium and large card presets"
+    },
+    "desktopWidgetShowTranslation": {
+      "label": "Show Translation",
+      "description": "Display lyric translations when available"
     },
     "playerBgType": {
       "label": "Background Style",

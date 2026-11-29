@@ -16,6 +16,7 @@ export type HotkeyActionId =
   | "window.toggleDesktopLyric"
   | "window.toggleDynamicIsland"
   | "window.toggleTaskbarLyric"
+  | "window.toggleDesktopWidget"
   | "view.openPlayer"
   | "view.closePlayer"
   | "view.togglePlaylist"
