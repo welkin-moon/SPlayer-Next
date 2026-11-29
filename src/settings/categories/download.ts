@@ -47,6 +47,18 @@ const downloadCategory: SettingCategory = {
           defaultValue: false,
         },
         {
+          key: "downloadReusePlaybackCache",
+          type: "switch",
+          binding: { store: "settings", path: "system.download.reusePlaybackCache" },
+          defaultValue: true,
+        },
+        {
+          key: "downloadAntiConflict",
+          type: "switch",
+          binding: { store: "settings", path: "system.download.antiConflictMode" },
+          defaultValue: true,
+        },
+        {
           key: "downloadFileTemplate",
           type: "select",
           binding: { store: "settings", path: "system.download.fileTemplate" },

@@ -117,6 +117,8 @@ export const defaultSystemConfig: SystemConfig = {
     dir: null,
     quality: "lossless",
     usePlaybackForDownload: false,
+    reusePlaybackCache: true,
+    antiConflictMode: true,
     fileTemplate: "{artist} - {title}",
     folderScheme: "none",
     overwritePolicy: "rename",

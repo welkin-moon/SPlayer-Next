@@ -2274,6 +2274,14 @@
       "label": "模拟播放下载",
       "description": "下载时优先使用播放链接作为音频来源"
     },
+    "downloadReusePlaybackCache": {
+      "label": "优先复用播放缓存",
+      "description": "同曲同音质已存在播放缓存时直接复用，避免重复请求与占用下载次数"
+    },
+    "downloadAntiConflict": {
+      "label": "批量下载防设备冲突保护",
+      "description": "批量下载时在连续任务间加入平滑间隔，减少与在线播放冲突及平台风控风险"
+    },
     "downloadFileTemplate": {
       "label": "文件名格式",
       "description": "下载文件的命名方式",

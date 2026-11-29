@@ -18,6 +18,7 @@ import { getEngine } from "@main/services/engine";
 import { fetchBytes } from "@main/utils/fetchBytes";
 import { fetchStreamingDownload } from "@main/services/streaming/mediaSource";
 import { StreamingRequestError } from "@main/services/streaming/errors";
+import * as songCache from "@main/services/songCache";
 import {
   renderDownloadPath,
   dedupePath,
@@ -25,6 +26,7 @@ import {
   extensionFromDisposition,
 } from "@main/utils/filename";
 import * as db from "@main/database/downloads";
+import { buildSongCacheKey } from "@shared/utils/songCacheKey";
 import { ErrorCode } from "@shared/types/errors";
 import type { JsTagWriteRequest } from "@splayer/audio-engine";
 import type {
@@ -38,6 +40,10 @@ import type {
 
 /** 进度推送节流间隔 */
 const PROGRESS_INTERVAL_MS = 250;
+/** 批量下载防设备冲突基础间隔（毫秒） */
+const ANTI_CONFLICT_BASE_DELAY_MS = 1200;
+/** 批量下载防设备冲突随机抖动上限（毫秒） */
+const ANTI_CONFLICT_JITTER_MS = 600;
 /** 拒绝的响应 Content-Type 前缀（命中即非音频） */
 const REJECTED_MIME_PREFIXES = ["text/html", "application/json", "application/xml", "text/xml"];
 
@@ -61,6 +67,42 @@ const looksLikeAudio = async (filePath: string): Promise<boolean> => {
   }
 };
 
+/**
+ * 通过文件头魔数识别常见音频容器扩展名，用于复用无后缀播放缓存文件
+ * @param filePath - 本地音频文件路径
+ * @returns 含点扩展名；无法识别时返回 undefined
+ */
+const detectAudioExtension = async (filePath: string): Promise<string | undefined> => {
+  let fd: FileHandle | null = null;
+  try {
+    fd = await fsp.open(filePath, "r");
+    const buf = Buffer.alloc(12);
+    const { bytesRead } = await fd.read(buf, 0, 12, 0);
+    if (bytesRead < 4) return undefined;
+    const head4 = buf.subarray(0, 4).toString("ascii");
+    if (head4 === "fLaC") return ".flac";
+    if (head4 === "OggS") return ".ogg";
+    if (head4 === "MAC ") return ".ape";
+    if (head4 === "wvpk") return ".wv";
+    if (bytesRead >= 12 && head4 === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WAVE") {
+      return ".wav";
+    }
+    if (bytesRead >= 12 && head4 === "FORM" && buf.subarray(8, 12).toString("ascii") === "AIFF") {
+      return ".aiff";
+    }
+    if (bytesRead >= 8 && buf.subarray(4, 8).toString("ascii") === "ftyp") return ".m4a";
+    if (buf.subarray(0, 3).toString("ascii") === "ID3") return ".mp3";
+    if (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) {
+      return (buf[1] & 0x06) === 0 ? ".aac" : ".mp3";
+    }
+    return undefined;
+  } catch {
+    return undefined;
+  } finally {
+    if (fd) await fd.close().catch(() => {});
+  }
+};
+
 interface Pending {
   req: DownloadRequest;
   task: DownloadTask;
@@ -76,6 +118,8 @@ const tasks = new Map<string, Pending>();
 const queue: string[] = [];
 /** 当前正在下载的 taskId；null 表示空闲 */
 let active: string | null = null;
+/** 上一次实际发起网络下载结束的时间戳，用于连续批量任务防设备冲突节流 */
+let lastNetworkFinishedAt = 0;
 
 /** 渲染层解析结果的等待门 */
 interface ResolutionGate {
@@ -247,7 +291,153 @@ export const failResolution = (taskId: string): void => {
 };
 
 /**
- * 获取音频并落盘，成功后按设置写入标签
+ * 可中断延时等待，取消信号触发时立即拒绝
+ * @param ms - 等待毫秒数
+ * @param signal - 当前任务取消信号
+ */
+const waitAbortable = (ms: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve, reject) => {
+    if (signal.aborted) {
+      reject(new Error("pacing aborted"));
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(new Error("pacing aborted"));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
+
+/**
+ * 连续网络下载间按防设备冲突设置执行平滑间隔，避免高频请求与在线播放冲突
+ * @param signal - 当前任务取消信号
+ */
+const waitForAntiConflictPacing = async (signal: AbortSignal): Promise<void> => {
+  if (store.get("download.antiConflictMode") === false) return;
+  if (lastNetworkFinishedAt === 0) return;
+  const targetGap =
+    ANTI_CONFLICT_BASE_DELAY_MS + Math.floor(Math.random() * (ANTI_CONFLICT_JITTER_MS + 1));
+  const remaining = lastNetworkFinishedAt + targetGap - Date.now();
+  if (remaining > 0) {
+    await waitAbortable(remaining, signal);
+  }
+};
+
+/**
+ * 判断下载任务是否仍需向渲染层补齐歌词文本
+ * @param req - 下载请求
+ * @returns 需要补齐 .lrc 或 .ttml 时返回 true
+ */
+const needsLyricResolution = (req: DownloadRequest): boolean => {
+  const needsLrc = (req.tagOptions.embedLyric || req.tagOptions.writeLrc) && !req.lyricText;
+  const needsTtml = req.tagOptions.saveTtml && !req.ttmlText;
+  return needsLrc || needsTtml;
+};
+
+/** 缓存复用或网络下载的暂存阶段结果 */
+type StagedAudio =
+  { skippedPath: string } | { ext: string; received: number; total: number; fromCache: boolean };
+
+/**
+ * 尝试复用本地播放缓存或合并同键进行中的缓存下载，命中后直接复制到暂存文件
+ * @param req - 下载请求
+ * @param partPath - 暂存文件路径
+ * @param targetDir - 最终输出目录
+ * @param finalNoExt - 不含扩展名的最终路径
+ * @param policy - 重名处理策略
+ * @param controller - 当前任务取消控制器
+ * @returns 命中缓存时返回暂存结果，未命中或缓存失效时返回 null
+ */
+const tryStageFromSongCache = async (
+  req: DownloadRequest,
+  partPath: string,
+  targetDir: string,
+  finalNoExt: string,
+  policy: "rename" | "overwrite" | "skip",
+  controller: AbortController,
+): Promise<StagedAudio | null> => {
+  // 流媒体下载必须走协议原文件接口并经过下载权限校验，不复用可能转码的播放缓存
+  if (req.track.source === "streaming") return null;
+  if (store.get("download.reusePlaybackCache") === false) return null;
+  const cacheKey = buildSongCacheKey(req.track, req.qualityLevel);
+  if (!cacheKey) return null;
+
+  const cached =
+    (await songCache.lookupEntry(cacheKey)) ??
+    (await songCache.waitForInFlight(cacheKey, controller.signal));
+  if (controller.signal.aborted) throw new Error("download aborted");
+  if (!cached) return null;
+
+  if (!(await looksLikeAudio(cached.path))) {
+    await songCache.invalidate(cached.path);
+    return null;
+  }
+
+  const detectedExt = await detectAudioExtension(cached.path);
+  const ext = resolveExtension(detectedExt ?? req.declaredFormat, cached.mime, req.url ?? "");
+  if (policy === "skip" && fs.existsSync(`${finalNoExt}${ext}`)) {
+    return { skippedPath: `${finalNoExt}${ext}` };
+  }
+
+  await fsp.mkdir(tmpDir(), { recursive: true });
+  await fsp.mkdir(targetDir, { recursive: true });
+  try {
+    await fsp.copyFile(cached.path, partPath);
+  } catch (err) {
+    await fsp.unlink(partPath).catch(() => {});
+    if (controller.signal.aborted) throw err;
+    downloadLog.warn(`复制播放缓存失败，回退网络下载 ${req.track.title}:`, err);
+    return null;
+  }
+
+  let size = 0;
+  try {
+    const stat = await fsp.stat(partPath);
+    size = stat.size;
+  } catch {
+    size = 0;
+  }
+  if (size === 0 || !(await looksLikeAudio(partPath))) {
+    await fsp.unlink(partPath).catch(() => {});
+    await songCache.invalidate(cached.path);
+    return null;
+  }
+  if (controller.signal.aborted) throw new Error("download aborted");
+
+  broadcast("download:progress", { taskId: req.taskId, received: size, total: size }, true);
+
+  if (needsLyricResolution(req)) {
+    const payload: DownloadResolvePayload = {
+      taskId: req.taskId,
+      track: req.track,
+      qualityLevel: req.qualityLevel,
+      tagOptions: req.tagOptions,
+      coverUrl: req.coverUrl,
+      usePlaybackForDownload: req.usePlaybackForDownload,
+      lyricFileFormat: req.lyricFileFormat,
+      skipAudioSource: true,
+    };
+    try {
+      const resolution = waitForResolution(req.taskId, controller.signal);
+      broadcast("download:resolve", payload);
+      const resolved = await resolution;
+      if (resolved.lyricText) req.lyricText = resolved.lyricText;
+      if (resolved.ttmlText) req.ttmlText = resolved.ttmlText;
+    } catch (err) {
+      if (controller.signal.aborted) throw err;
+      downloadLog.warn(`复用缓存时歌词解析失败，继续保存音频 ${req.track.title}:`, err);
+    }
+  }
+
+  return { ext, received: size, total: size, fromCache: true };
+};
+
+/**
+ * 获取音频并落盘，优先复用同音质播放缓存，未命中再走防冲突节流与网络下载
  * @param req - 下载参数与歌曲身份
  * @param task - 任务进度和最终结果
  * @param controller - 网络和文件写入的取消控制器
@@ -259,29 +449,9 @@ const runTask = async (
   controller: AbortController,
 ): Promise<void> => {
   const partPath = path.join(tmpDir(), `${req.taskId}.part`);
+  let networkAttempted = false;
 
   try {
-    // 轮到才向渲染层即时解析
-    if (!req.url) {
-      const payload: DownloadResolvePayload = {
-        taskId: req.taskId,
-        track: req.track,
-        qualityLevel: req.qualityLevel,
-        tagOptions: req.tagOptions,
-        coverUrl: req.coverUrl,
-        usePlaybackForDownload: req.usePlaybackForDownload,
-        lyricFileFormat: req.lyricFileFormat,
-      };
-      const resolution = waitForResolution(req.taskId, controller.signal);
-      broadcast("download:resolve", payload);
-      Object.assign(req, await resolution);
-    }
-    const streamingDownload = req.track.source === "streaming";
-    if (streamingDownload && (!req.track.serverId || !req.track.originalId))
-      throw new Error("流媒体歌曲缺少服务器身份");
-    const audioUrl = req.url;
-    if (!audioUrl) throw new Error("missing download url");
-
     const downloadDir = getDownloadDir();
     const { relDir, baseName } = renderDownloadPath(
       store.get("download.folderScheme"),
@@ -296,78 +466,117 @@ const runTask = async (
     const finalNoExt = path.join(targetDir, baseName);
     const policy = store.get("download.overwritePolicy");
 
-    // skip 策略：用预估扩展名提前命中已存在文件则跳过
-    const guessExt = resolveExtension(req.declaredFormat, null, audioUrl);
-    if (!streamingDownload && policy === "skip" && fs.existsSync(`${finalNoExt}${guessExt}`)) {
-      task.status = "done";
-      task.filePath = `${finalNoExt}${guessExt}`;
-      task.finishedAt = Date.now();
-      broadcastState(task);
-      return;
-    }
-
-    await fsp.mkdir(tmpDir(), { recursive: true });
-    await fsp.mkdir(targetDir, { recursive: true });
-
-    const response = streamingDownload
-      ? await fetchStreamingDownload(
-          req.track.serverId!,
-          req.track.originalId!,
-          controller.signal,
-          req.track.serverRevision,
-        )
-      : await fetch(audioUrl, { signal: controller.signal });
-    if (!response.ok || !response.body) {
-      throw new Error(`HTTP ${response.status}`);
-    }
-    const mime = response.headers.get("content-type");
-    if (isRejectedMime(mime)) {
-      await response.body.cancel();
-      throw new Error(
-        streamingDownload
-          ? "服务器未返回可下载的音频文件，请检查下载权限"
-          : `rejected mime ${mime}`,
-      );
-    }
-    // 原文件格式以服务器文件名或 MIME 为准，不能套用界面选择的在线音质
-    // 插件音源给的地址常常没有后缀（下载接口 302 到 CDN），文件名是唯一的格式信号
-    const disposition = response.headers.get("content-disposition");
-    const format = req.declaredFormat || extensionFromDisposition(disposition);
-    const ext = resolveExtension(format, mime, audioUrl);
-    if (policy === "skip" && fs.existsSync(`${finalNoExt}${ext}`)) {
-      await response.body.cancel();
-      task.status = "done";
-      task.filePath = `${finalNoExt}${ext}`;
-      task.finishedAt = Date.now();
-      broadcastState(task);
-      return;
-    }
-    const total = Number(response.headers.get("content-length")) || req.declaredSize || 0;
-
-    const received = await streamToFile(
-      response.body as ReadableStream<Uint8Array>,
+    let staged = await tryStageFromSongCache(
+      req,
       partPath,
-      req.taskId,
-      total,
-      controller.signal,
+      targetDir,
+      finalNoExt,
+      policy,
+      controller,
     );
-    if (received === 0) throw new Error("empty body");
-    if (!(await looksLikeAudio(partPath))) throw new Error("not audio");
 
-    const finalPath = policy === "rename" ? dedupePath(finalNoExt, ext) : `${finalNoExt}${ext}`;
+    if (!staged) {
+      await waitForAntiConflictPacing(controller.signal);
+      networkAttempted = true;
+
+      // 轮到才向渲染层即时解析
+      if (!req.url) {
+        const payload: DownloadResolvePayload = {
+          taskId: req.taskId,
+          track: req.track,
+          qualityLevel: req.qualityLevel,
+          tagOptions: req.tagOptions,
+          coverUrl: req.coverUrl,
+          usePlaybackForDownload: req.usePlaybackForDownload,
+          lyricFileFormat: req.lyricFileFormat,
+        };
+        const resolution = waitForResolution(req.taskId, controller.signal);
+        broadcast("download:resolve", payload);
+        Object.assign(req, await resolution);
+      }
+      const streamingDownload = req.track.source === "streaming";
+      if (streamingDownload && (!req.track.serverId || !req.track.originalId))
+        throw new Error("流媒体歌曲缺少服务器身份");
+      const audioUrl = req.url;
+      if (!audioUrl) throw new Error("missing download url");
+
+      // skip 策略：用预估扩展名提前命中已存在文件则跳过
+      const guessExt = resolveExtension(req.declaredFormat, null, audioUrl);
+      if (!streamingDownload && policy === "skip" && fs.existsSync(`${finalNoExt}${guessExt}`)) {
+        staged = { skippedPath: `${finalNoExt}${guessExt}` };
+      } else {
+        await fsp.mkdir(tmpDir(), { recursive: true });
+        await fsp.mkdir(targetDir, { recursive: true });
+
+        const response = streamingDownload
+          ? await fetchStreamingDownload(
+              req.track.serverId!,
+              req.track.originalId!,
+              controller.signal,
+              req.track.serverRevision,
+            )
+          : await fetch(audioUrl, { signal: controller.signal });
+        if (!response.ok || !response.body) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const mime = response.headers.get("content-type");
+        if (isRejectedMime(mime)) {
+          await response.body.cancel();
+          throw new Error(
+            streamingDownload
+              ? "服务器未返回可下载的音频文件，请检查下载权限"
+              : `rejected mime ${mime}`,
+          );
+        }
+        // 原文件格式以服务器文件名或 MIME 为准，不能套用界面选择的在线音质
+        // 插件音源给的地址常常没有后缀（下载接口 302 到 CDN），文件名是唯一的格式信号
+        const disposition = response.headers.get("content-disposition");
+        const format = req.declaredFormat || extensionFromDisposition(disposition);
+        const ext = resolveExtension(format, mime, audioUrl);
+        if (policy === "skip" && fs.existsSync(`${finalNoExt}${ext}`)) {
+          await response.body.cancel();
+          staged = { skippedPath: `${finalNoExt}${ext}` };
+        } else {
+          const total = Number(response.headers.get("content-length")) || req.declaredSize || 0;
+          const received = await streamToFile(
+            response.body as ReadableStream<Uint8Array>,
+            partPath,
+            req.taskId,
+            total,
+            controller.signal,
+          );
+          if (received === 0) throw new Error("empty body");
+          if (!(await looksLikeAudio(partPath))) throw new Error("not audio");
+          staged = { ext, received, total: total || received, fromCache: false };
+        }
+      }
+    }
+
+    if ("skippedPath" in staged) {
+      task.status = "done";
+      task.filePath = staged.skippedPath;
+      task.finishedAt = Date.now();
+      broadcastState(task);
+      return;
+    }
+
+    const finalPath =
+      policy === "rename" ? dedupePath(finalNoExt, staged.ext) : `${finalNoExt}${staged.ext}`;
     await moveFile(partPath, finalPath);
 
     await writeLyricFiles(req, finalPath);
     const tagOk = await applyTags(req, finalPath);
 
     task.status = "done";
-    task.received = received;
-    task.total = total || received;
+    task.received = staged.received;
+    task.total = staged.total;
     task.filePath = finalPath;
     task.tagWarning = !tagOk;
     task.finishedAt = Date.now();
     broadcastState(task);
-    downloadLog.info(`完成 ${req.track.title} → ${finalPath}`);
+    downloadLog.info(
+      `${staged.fromCache ? "复用播放缓存完成" : "完成"} ${req.track.title} → ${finalPath}`,
+    );
   } catch (err) {
     await fsp.unlink(partPath).catch(() => {});
     if (controller.signal.aborted) {
@@ -382,6 +591,8 @@ const runTask = async (
     }
     task.finishedAt = Date.now();
     broadcastState(task);
+  } finally {
+    if (networkAttempted) lastNetworkFinishedAt = Date.now();
   }
 };
 
@@ -533,6 +744,7 @@ export const lookupDownloadedFile = async (
 
 /** 启动初始化 */
 export const init = async (): Promise<void> => {
+  lastNetworkFinishedAt = 0;
   db.markInterrupted();
   const dir = tmpDir();
   try {
