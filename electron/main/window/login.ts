@@ -7,8 +7,9 @@
  * 同一时刻只允许一个登录窗口存在。
  */
 
-import { BrowserWindow, session, type Session } from "electron";
+import { BrowserWindow, screen, session, type Session } from "electron";
 import { getMainWindow } from "./main";
+import { clampBoundsToWorkArea, computeAdaptiveMinSize } from "./bounds";
 import { coreLog } from "@main/utils/logger";
 import { t } from "@main/utils/i18n";
 
@@ -58,15 +59,28 @@ const openLoginWindow = async (
   ses.setUserAgent(FAKE_UA);
 
   const parent = getMainWindow() ?? undefined;
+  const targetDisplay =
+    parent && !parent.isDestroyed()
+      ? screen.getDisplayMatching(
+          parent.isMinimized() ? parent.getNormalBounds() : parent.getBounds(),
+        )
+      : screen.getPrimaryDisplay();
+  const minSize = computeAdaptiveMinSize(targetDisplay.workArea);
+  const bounds = clampBoundsToWorkArea(
+    { width: 1024, height: 720 },
+    targetDisplay.workArea,
+    minSize,
+  );
 
   activeWin = new BrowserWindow({
     parent,
     modal: false,
-    width: 1024,
-    height: 720,
-    minWidth: 800,
-    minHeight: 600,
-    center: true,
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+    minWidth: minSize.width,
+    minHeight: minSize.height,
     title: t(config.titleKey),
     autoHideMenuBar: true,
     backgroundColor: "#ffffff",

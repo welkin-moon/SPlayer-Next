@@ -19,9 +19,10 @@ const hasTrack = computed(() => !!media.track);
 </script>
 
 <template>
-  <div class="flex items-center" :class="compact ? 'gap-0' : 'gap-2.5'">
+  <div class="flex items-center shrink-0" :class="compact ? 'gap-0' : 'gap-2.5'">
     <SButton
       class="will-change-transform"
+      :class="compact && 'lt-sm:hidden'"
       type="primary"
       variant="ghost"
       circle
@@ -86,6 +87,7 @@ const hasTrack = computed(() => !!media.track);
     </SButton>
     <SButton
       class="will-change-transform"
+      :class="compact && 'lt-sm:hidden'"
       :type="fmMode ? 'default' : 'primary'"
       variant="ghost"
       circle

@@ -16,6 +16,12 @@ const activeId = ref(initialCategory.value);
 const highlightKey = ref(initialHighlight.value);
 const scrollRef = ref<HTMLElement>();
 const isSearchActive = ref(false);
+/** 窄视口下将左侧设置栏收拢为图标栏 */
+const isCompactSidebar = useMediaQuery("(max-width: 639.98px)");
+
+watch(isCompactSidebar, (compact) => {
+  if (compact) isSearchActive.value = false;
+});
 
 const activeCategory = computed(() => settingsSchema.find((c) => c.id === activeId.value));
 
@@ -72,33 +78,42 @@ onMounted(() => {
 <template>
   <div class="flex h-full overflow-hidden">
     <!-- 左侧 -->
-    <div class="w-70 shrink-0 flex flex-col bg-surface-panel p-5">
-      <h2 class="text-2xl font-bold mb-1 px-1">{{ t("settings.title") }}</h2>
-      <p class="text-sm text-on-surface-variant/80 mb-5 px-1">{{ t("settings.subtitle") }}</p>
+    <div
+      class="w-70 lt-md:w-52 lt-sm:w-16 shrink-0 flex flex-col bg-surface-panel p-5 lt-md:p-4 lt-sm:p-2.5 transition-[width,padding] duration-200"
+    >
+      <template v-if="!isCompactSidebar">
+        <h2 class="text-2xl font-bold mb-1 px-1">{{ t("settings.title") }}</h2>
+        <p class="text-sm text-on-surface-variant/80 mb-5 px-1">{{ t("settings.subtitle") }}</p>
 
-      <!-- 搜索 -->
-      <SettingsSearch
-        class="mb-4"
-        @select="onSearchSelect"
-        @active-change="isSearchActive = $event"
-      />
+        <!-- 搜索 -->
+        <SettingsSearch
+          class="mb-4"
+          @select="onSearchSelect"
+          @active-change="isSearchActive = $event"
+        />
+      </template>
 
       <!-- 菜单 -->
       <Transition name="fade">
         <div
-          v-show="!isSearchActive"
-          class="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable] -mr-5 pr-5"
+          v-show="!isSearchActive || isCompactSidebar"
+          class="flex-1 min-h-0 overflow-y-auto [scrollbar-gutter:stable]"
+          :class="isCompactSidebar ? '' : '-mr-5 pr-5 lt-md:-mr-4 lt-md:pr-4'"
         >
           <SettingsMenu
             :categories="settingsSchema"
             :active-id="activeId"
+            :collapsed="isCompactSidebar"
             @select="onCategorySelect"
           />
         </div>
       </Transition>
 
       <!-- 底部 -->
-      <div class="shrink-0 mt-auto pt-4 px-1 flex items-center gap-1">
+      <div
+        v-if="!isCompactSidebar"
+        class="shrink-0 mt-auto pt-4 px-1 flex flex-wrap items-center gap-1"
+      >
         <SButton variant="text" size="tiny" @click="openExternal(REPO_URL)">
           <template #icon><IconLucideGithub /></template>
           {{ REPO_NAME }}
@@ -111,7 +126,7 @@ onMounted(() => {
     <!-- 右侧 -->
     <div
       ref="scrollRef"
-      class="flex-1 overflow-y-auto [scrollbar-gutter:stable] bg-surface py-6 px-8"
+      class="flex-1 min-w-0 overflow-y-auto [scrollbar-gutter:stable] bg-surface py-6 px-8 lt-md:py-5 lt-md:px-5 lt-sm:py-4 lt-sm:px-4"
     >
       <div v-if="activeCategory" :key="activeCategory.id" class="animate-fade-in">
         <component

@@ -43,10 +43,11 @@ const props = withDefaults(defineProps<SDialogProps>(), {
 
 const DESTROY_DELAY_MS = 180;
 
-const containerStyle = computed(() => ({
+const containerStyle = computed<CSSProperties>(() => ({
   width: props.width,
+  maxWidth: "calc(100vw - 24px)",
   height: props.height === "auto" ? undefined : props.height,
-  maxHeight: props.height === "auto" ? "85vh" : undefined,
+  maxHeight: props.height === "auto" ? "min(85vh, calc(100vh - 24px))" : "calc(100vh - 24px)",
   top: props.top,
 }));
 

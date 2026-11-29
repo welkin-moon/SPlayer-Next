@@ -21,6 +21,10 @@ const { isBorderless } = useWindowControls();
 
 /** 界面缩放弹窗开关 */
 const uiZoomOpen = ref(false);
+/** 窄视口下收紧顶栏按钮与间距 */
+const isCompactHeader = useMediaQuery("(max-width: 639.98px)");
+const buttonSize = computed(() => (isCompactHeader.value ? 34 : 40));
+const iconSize = computed(() => (isCompactHeader.value ? 18 : 20));
 
 const themeIcon = computed(() => {
   if (theme.mode === "light") return IconMoon;
@@ -59,13 +63,13 @@ const onMenuSelect = (key: string): void => {
 <template>
   <div class="flex items-center justify-between flex-1 h-full min-w-0 app-drag-region">
     <!-- 左侧 -->
-    <div class="flex items-center gap-2 sm:gap-3 min-w-0 shrink-0">
+    <div class="flex items-center gap-1.5 sm:gap-3 min-w-0 shrink-0">
       <SButton
         class="app-no-drag shrink-0"
         variant="tertiary"
         circle
-        :size="40"
-        :icon-size="20"
+        :size="buttonSize"
+        :icon-size="iconSize"
         @click="router.back()"
       >
         <template #icon><IconLucideChevronLeft /></template>
@@ -74,8 +78,8 @@ const onMenuSelect = (key: string): void => {
         class="app-no-drag shrink-0"
         variant="tertiary"
         circle
-        :size="40"
-        :icon-size="20"
+        :size="buttonSize"
+        :icon-size="iconSize"
         @click="router.forward()"
       >
         <template #icon><IconLucideChevronRight /></template>
@@ -86,8 +90,8 @@ const onMenuSelect = (key: string): void => {
         class="app-no-drag shrink-0 lt-md:hidden"
         variant="tertiary"
         circle
-        :size="40"
-        :icon-size="20"
+        :size="buttonSize"
+        :icon-size="iconSize"
         :title="t('update.dialogTitle')"
         @click="update.openDialog()"
       >
@@ -95,18 +99,18 @@ const onMenuSelect = (key: string): void => {
       </SButton>
     </div>
     <!-- 中间 -->
-    <div class="flex-1 h-full min-w-4" />
+    <div class="flex-1 h-full min-w-2 sm:min-w-4" />
     <!-- 右侧 -->
-    <div class="flex items-center gap-2 sm:gap-3 shrink-0">
+    <div class="flex items-center gap-1.5 sm:gap-3 shrink-0">
       <NavUser />
       <SDropdownMenu :items="menuItems" @select="onMenuSelect">
         <template #trigger>
-          <SButton class="app-no-drag shrink-0" variant="tertiary" circle :size="40">
+          <SButton class="app-no-drag shrink-0" variant="tertiary" circle :size="buttonSize">
             <template #icon><IconLucideSettings /></template>
           </SButton>
         </template>
       </SDropdownMenu>
-      <SDivider v-if="isBorderless" vertical />
+      <SDivider v-if="isBorderless" vertical class="lt-xs:hidden" />
       <WindowControls />
     </div>
     <UiZoomDialog v-model:open="uiZoomOpen" />
