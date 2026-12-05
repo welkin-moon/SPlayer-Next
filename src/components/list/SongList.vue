@@ -951,13 +951,24 @@ defineExpose({
                       {{ getTrackSourceLabel(item) }}
                     </STag>
                     <STag
-                      v-if="item.quality && !settings.preset.hideQualityTag"
-                      :type="isLosslessQuality(item.quality) ? 'warning' : 'default'"
+                      v-if="
+                        (item.quality || item.availableMaster) && !settings.preset.hideQualityTag
+                      "
+                      :type="
+                        item.availableMaster || isLosslessQuality(item.quality)
+                          ? 'warning'
+                          : 'default'
+                      "
+                      :title="item.availableMaster ? t('quality.masterAvailableHint') : undefined"
                       variant="outline"
                       size="tiny"
                       class="shrink-0"
                     >
-                      {{ getQualityLabel(item.quality) }}
+                      {{
+                        item.availableMaster
+                          ? t("quality.masterAvailable")
+                          : getQualityLabel(item.quality)
+                      }}
                     </STag>
                     <STag
                       v-if="item.fee === 1 && !settings.preset.hideVipTag"

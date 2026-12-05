@@ -1,6 +1,7 @@
 import type { Album, Artist, Track } from "@shared/types/player";
 import { netease as neteaseApi } from "@/apis/netease";
 import { ensureOk, songsToTracks, toAlbum, toArtist } from "@/utils/format/netease";
+import { withVerifiedNeteaseMaster } from "@/apis/song/neteaseMaster";
 
 /**
  * 拉取歌手：基本资料 + 热门 50 首 + 全部专辑
@@ -19,7 +20,7 @@ export const fetchArtist = async (
   if (!rawArtist) return null;
   return {
     artist: toArtist(rawArtist),
-    tracks: songsToTracks(profile?.hotSongs),
+    tracks: await withVerifiedNeteaseMaster(songsToTracks(profile?.hotSongs)),
     albums: (albums?.hotAlbums ?? []).map(toAlbum),
   };
 };
@@ -37,7 +38,7 @@ export const fetchArtistSongs = async (
 ): Promise<{ tracks: Track[]; more: boolean }> => {
   const body = await neteaseApi.artist_songs({ id: artistId, offset, limit, order: "hot" });
   return {
-    tracks: songsToTracks(body?.songs),
+    tracks: await withVerifiedNeteaseMaster(songsToTracks(body?.songs)),
     more: !!body?.more,
   };
 };

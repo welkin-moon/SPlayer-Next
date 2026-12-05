@@ -642,6 +642,8 @@
   "quality": {
     "outputInfo": "输出信息",
     "outputSection": "输出信息",
+    "masterAvailable": "母带可选",
+    "masterAvailableHint": "网易云已验证当前账号可获取完整母带流；实际播放格式请查看输出信息",
     "sourceSection": "当前音源",
     "sourceResolution": "实际规格",
     "sourceProvider": "音源平台",

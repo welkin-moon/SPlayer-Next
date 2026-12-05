@@ -3,6 +3,7 @@ import type { CoverItem } from "@/types/artist";
 import type { NeteaseSong } from "@shared/types/platform/netease";
 import { netease as neteaseApi } from "@/apis/netease";
 import { songsToTracks, withPicSize } from "@/utils/format/netease";
+import { withVerifiedNeteaseMaster } from "@/apis/song/neteaseMaster";
 import type { SearchResult } from "./index";
 
 interface NeteaseAlbum {
@@ -86,7 +87,7 @@ export const songs = async (
   limit: number,
 ): Promise<SearchResult<Track>> => {
   const body = await call("songs", keyword, offset, limit);
-  const items = songsToTracks(body?.result?.songs);
+  const items = await withVerifiedNeteaseMaster(songsToTracks(body?.result?.songs));
   const total = body?.result?.songCount ?? items.length;
   return { items, total, hasMore: offset + items.length < total };
 };

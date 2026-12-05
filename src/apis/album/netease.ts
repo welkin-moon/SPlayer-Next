@@ -1,6 +1,7 @@
 import type { Album, Track } from "@shared/types/player";
 import { netease as neteaseApi } from "@/apis/netease";
 import { ensureOk, songsToTracks, toAlbum } from "@/utils/format/netease";
+import { withVerifiedNeteaseMaster } from "@/apis/song/neteaseMaster";
 
 /**
  * 拉取专辑：元数据 + 全部曲目
@@ -26,7 +27,7 @@ export const fetchAlbum = async (
   }));
   return {
     album,
-    tracks,
+    tracks: await withVerifiedNeteaseMaster(tracks),
     description: typeof raw.description === "string" ? raw.description : undefined,
   };
 };

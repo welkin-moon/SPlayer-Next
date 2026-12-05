@@ -173,6 +173,8 @@ export interface Track {
   quality?: AudioQuality;
   /** 各音质档位的文件大小（字节） */
   qualitySizes?: QualityFileSizes;
+  /** 网易云当前账号通过 song/url 实际验证可获得完整母带流；不是当前播放格式 */
+  availableMaster?: boolean;
   /** 付费标记 */
   fee?: TrackFee;
   /** 是否包含露骨内容（脏标） */

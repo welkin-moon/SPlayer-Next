@@ -642,6 +642,8 @@
   "quality": {
     "outputInfo": "Output Information",
     "outputSection": "Output Information",
+    "masterAvailable": "Master available",
+    "masterAvailableHint": "NetEase confirmed a full master stream for this account; see Output Information for the actual playback format",
     "sourceSection": "Current Audio Source",
     "sourceResolution": "Actual Format",
     "sourceProvider": "Source",
