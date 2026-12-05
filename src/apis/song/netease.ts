@@ -1,6 +1,11 @@
 import type { Track } from "@shared/types/player";
 import { ErrorCode } from "@shared/types/errors";
-import { mapNeteaseLevelToQuality, NETEASE_LEVEL, type QualityLevel } from "@/utils/quality";
+import {
+  mapNeteaseLevelToQuality,
+  normalizePersistedQualityLevel,
+  NETEASE_LEVEL,
+  type QualityLevel,
+} from "@/utils/quality";
 import { netease as neteaseApi, neteaseCall } from "@/apis/netease";
 import { isExplicitNeteaseAuthFailure } from "@/apis/neteaseAuth";
 import { songsToTracks } from "@/utils/format/netease";
@@ -22,8 +27,10 @@ const NETEASE_FALLBACK_CHAINS: Record<QualityLevel, readonly QualityLevel[]> = {
 
 /** 原生音频加载失败时继续试标准/低码率，不能仅在高音质取址失败时降级。 */
 export const getNeteasePlaybackFallbackChain = (level: QualityLevel): readonly QualityLevel[] => {
-  const original = getNeteaseFallbackChain(level);
-  const lower: QualityLevel[] = level === "lq" ? [] : level === "sq" ? ["lq"] : ["sq", "lq"];
+  const normalized = normalizePersistedQualityLevel(level);
+  const original = getNeteaseFallbackChain(normalized);
+  const lower: QualityLevel[] =
+    normalized === "lq" ? [] : normalized === "sq" ? ["lq"] : ["sq", "lq"];
   return [...new Set<QualityLevel>([...original, ...lower])];
 };
 
@@ -33,7 +40,7 @@ export const getNeteasePlaybackFallbackChain = (level: QualityLevel): readonly Q
  * @returns 从目标档位向下排列的候选序列
  */
 export const getNeteaseFallbackChain = (level: QualityLevel): readonly QualityLevel[] =>
-  NETEASE_FALLBACK_CHAINS[level];
+  NETEASE_FALLBACK_CHAINS[normalizePersistedQualityLevel(level)];
 
 /**
  * 按 ID 批量取歌曲详情

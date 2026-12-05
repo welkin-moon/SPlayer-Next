@@ -42,6 +42,14 @@ describe("网易云真实播放失败时的音质降级", () => {
   it("保留原有取址策略，音频加载失败时还可降至 SQ/LQ", () => {
     expect(getNeteaseFallbackChain("hq")).toEqual(["hq"]);
     expect(getNeteasePlaybackFallbackChain("hq")).toEqual(["hq", "sq", "lq"]);
+    expect(getNeteasePlaybackFallbackChain("master" as never)).toEqual([
+      "jymaster",
+      "hi-res",
+      "lossless",
+      "hq",
+      "sq",
+      "lq",
+    ]);
     expect(getNeteasePlaybackFallbackChain("lq")).toEqual(["lq"]);
     expect(getNeteasePlaybackFallbackChain("hi-res")).toEqual([
       "hi-res",
@@ -66,6 +74,12 @@ describe("网易云音质映射与降级链", () => {
 
   it("生成正确的网易云自动降级序列", () => {
     expect(getNeteaseFallbackChain("jymaster")).toEqual(["jymaster", "hi-res", "lossless", "hq"]);
+    expect(getNeteaseFallbackChain("master" as never)).toEqual([
+      "jymaster",
+      "hi-res",
+      "lossless",
+      "hq",
+    ]);
     expect(getNeteaseFallbackChain("sky")).toEqual(["sky", "jyeffect", "hi-res", "lossless", "hq"]);
     expect(getNeteaseFallbackChain("hq")).toEqual(["hq"]);
   });

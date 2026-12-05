@@ -1,3 +1,4 @@
+import { normalizePersistedQualityLevel } from "@/utils/quality";
 import type {
   PlayerSettings,
   LyricSettings,
@@ -427,6 +428,7 @@ export const useSettingsStore = defineStore(
         appearance.sidebarNavGroups = reconcileNavGroups(appearance.sidebarNavGroups ?? []);
         appearance.sidebarHiddenKeys = reconcileHiddenKeys(appearance.sidebarHiddenKeys ?? []);
         appearance.sidebarPlaylistOrder = reconcilePlaylistOrder(appearance.sidebarPlaylistOrder);
+        player.songLevel = normalizePersistedQualityLevel(player.songLevel);
         if (!["mesh", "isolation", "titanium"].includes(player.playerBgRenderer)) {
           player.playerBgRenderer = "mesh";
         }

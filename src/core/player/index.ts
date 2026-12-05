@@ -31,7 +31,7 @@ import * as cacheScheduler from "@/services/cacheScheduler";
 import { getDeviceVolume, setDeviceVolume } from "@/services/deviceVolume";
 import { resolveTrackSource, type ResolvedTrackSource } from "@/services/audioSource";
 import { getNeteasePlaybackFallbackChain } from "@/apis/song/netease";
-import type { QualityLevel } from "@/utils/quality";
+import { normalizePersistedQualityLevel, type QualityLevel } from "@/utils/quality";
 import {
   consumePreloadedTrack,
   disposeNextTrackPreload,
@@ -307,7 +307,7 @@ const markRetryableSourceFailure = (
   }
   if (resolved.provider === "official" && !retry.skipOfficialOnline) {
     if (track.source === "netease") {
-      const requested = useSettingsStore().player.songLevel ?? "hq";
+      const requested = normalizePersistedQualityLevel(useSettingsStore().player.songLevel);
       const grades = getNeteasePlaybackFallbackChain(requested);
       const actual = retry.qualityOverride ?? resolved.resolvedMeta?.qualityLevel ?? requested;
       const index = grades.indexOf(actual);

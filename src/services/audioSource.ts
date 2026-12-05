@@ -1,3 +1,4 @@
+import { normalizePersistedQualityLevel } from "@/utils/quality";
 import type { ResolvedQualityMeta, Track, TrackSource } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
 import { toPluginQuality, type QualityLevel } from "@/utils/quality";
@@ -470,7 +471,9 @@ export const resolveTrackSource = async (
     return localPath ? { source: localPath, fromCache: false, provider: "local" } : null;
   }
   const settings = useSettingsStore();
-  const songLevel = options.qualityOverride ?? settings.player.songLevel;
+  const songLevel = normalizePersistedQualityLevel(
+    options.qualityOverride ?? settings.player.songLevel,
+  );
   if (track.source === "plugin") {
     const resolved = await resolveByPlugin(track, songLevel, options.skipPluginIds);
     if (!resolved.ok) {

@@ -14,6 +14,7 @@ import {
   getTrackFileSize,
   isLosslessQuality,
   mapNeteaseLevelToQuality,
+  normalizePersistedQualityLevel,
   ONLINE_QUALITY_LEVELS,
   PLUGIN_QUALITY_ORDER,
   QUALITY_LEVELS_DESC,
@@ -21,6 +22,17 @@ import {
 } from "./quality";
 
 describe("音质档位与映射", () => {
+  it("迁移旧 Master/HiRes 设置且拒绝无效档位名", () => {
+    expect(normalizePersistedQualityLevel("master")).toBe("jymaster");
+    expect(normalizePersistedQualityLevel("MASTER")).toBe("jymaster");
+    expect(normalizePersistedQualityLevel("hires")).toBe("hi-res");
+    expect(normalizePersistedQualityLevel("jymaster")).toBe("jymaster");
+    expect(normalizePersistedQualityLevel("constructor")).toBe("hq");
+    expect(normalizePersistedQualityLevel("__proto__")).toBe("hq");
+    expect(getEffectiveQualityLevel("master" as never, "netease")).toBe("jymaster");
+    expect(getEffectiveQualityLevel("master" as never, "qqmusic")).toBe("hi-res");
+  });
+
   it("在线音质档位按升序与降序对称排列", () => {
     expect(ONLINE_QUALITY_LEVELS).toEqual([
       "lq",

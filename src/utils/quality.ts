@@ -69,6 +69,23 @@ const NETEASE_LEVEL_MAP = new Map<string, QualityLevel>(
   QUALITY_TIER_DEFINITIONS.map((item) => [item.neteaseLevel, item.level]),
 );
 
+/** 将历史音质设置升级为当前枚举，保持用户选择的 Master 档位。 */
+const LEGACY_LEVEL_ALIASES = new Map<string, QualityLevel>([
+  ["master", "jymaster"],
+  ["hires", "hi-res"],
+  ["hi_res", "hi-res"],
+  ["standard", "lq"],
+  ["higher", "sq"],
+  ["exhigh", "hq"],
+]);
+
+export const normalizePersistedQualityLevel = (raw: unknown): QualityLevel => {
+  if (typeof raw !== "string") return "hq";
+  const key = raw.trim().toLowerCase();
+  if (ONLINE_QUALITY_LEVELS.includes(key as QualityLevel)) return key as QualityLevel;
+  return LEGACY_LEVEL_ALIASES.get(key) ?? "hq";
+};
+
 /** 等级短码文案 */
 export const QUALITY_LABELS = Object.fromEntries(
   QUALITY_TIER_DEFINITIONS.map((item) => [item.level, item.shortLabel]),
@@ -142,8 +159,9 @@ export const getEffectiveQualityLevel = (
   level: QualityLevel,
   source?: TrackSource,
 ): QualityLevel => {
-  if (source === "ytmusic") return normalizeYTMusicQuality(level);
-  return !source || source === "netease" ? level : toPluginQuality(level);
+  const normalized = normalizePersistedQualityLevel(level);
+  if (source === "ytmusic") return normalizeYTMusicQuality(normalized);
+  return !source || source === "netease" ? normalized : toPluginQuality(normalized);
 };
 
 /**
