@@ -37,15 +37,19 @@ export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> =
   const preferContainer: YTMPreferContainer = params.preferContainer === "m4a" ? "m4a" : "auto";
   const deadline = Date.now() + SONG_URL_DEADLINE_MS;
   const session = getYTMusicSessionSnapshot();
-  // 已登录的请求遵守当前账号的播放结果，不切换成匿名客户端重试
-  const clients = Object.keys(session.cookies).length
-    ? (["WEB_REMIX"] as const)
+  // 保留登录会话优先。只在 WEB_REMIX 反馈临时“刷新页面”错误时尝试公开客户端；
+  // 不绕过账号同时播放限制、地区和版权权限等明确拒绝。
+  const signedIn = Object.keys(session.cookies).length > 0;
+  const clients = signedIn
+    ? (["WEB_REMIX", ...YTM_PLAYER_CLIENT_ORDER.filter((id) => id !== "WEB_REMIX")] as const)
     : YTM_PLAYER_CLIENT_ORDER;
+  let allowPublicClientFallback = !signedIn;
   let lastReason = "no playable audio stream";
   let transportFailures = 0;
   let businessFailures = 0;
 
   for (let i = 0; i < clients.length; i++) {
+    if (i > 0 && !allowPublicClientFallback) break;
     const clientId = clients[i];
     const remainingMs = deadline - Date.now();
     if (remainingMs < 1500) {
@@ -98,6 +102,22 @@ export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> =
         return { code: 409, streamLimit: true };
       }
       if (status && status !== "OK") {
+        // 旧版 WEB_REMIX 有时将公开歌曲误报为“页面需要重新加载”。
+        // 仅这种暂时客户端错误允许使用公开客户端重试。
+        if (
+          signedIn &&
+          clientId === "WEB_REMIX" &&
+          status === "UNPLAYABLE" &&
+          notices.some(
+            (text) =>
+              typeof text === "string" &&
+              /(?:page needs to be reloaded|reload (?:the|this) page|refresh (?:the|this) page)/i.test(
+                text,
+              ),
+          )
+        ) {
+          allowPublicClientFallback = true;
+        }
         businessFailures++;
         lastReason = `${clientId}: ${status} (${res.playabilityStatus?.reason ?? "unavailable"})`;
         coreLog.debug(`[ytmusic] player(${videoId}) ${lastReason}`);

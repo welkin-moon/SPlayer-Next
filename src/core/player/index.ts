@@ -474,7 +474,8 @@ const loadTrack = async (
       void window.api.player.stop();
       useMediaStore().setLyric(null, null);
     }
-    if (loaded.error && !restart && isSkippableError(loaded.error)) {
+    // YouTube Music 的解析或解码故障必须保留用户刚点开的曲目。
+    if (loaded.error && !restart && track.source !== "ytmusic" && isSkippableError(loaded.error)) {
       await skipOnFailure(myToken, autoPlay);
     } else if (loaded.error) {
       handleError(loaded.error);
@@ -615,6 +616,7 @@ export const recoverFromSourceFailure = async (
   }
   if (
     failure.generation !== undefined &&
+    track.source !== "ytmusic" &&
     status.repeatMode !== "one" &&
     wasPlaying &&
     isSkippableError(error)

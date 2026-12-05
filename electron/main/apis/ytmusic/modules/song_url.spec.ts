@@ -80,6 +80,47 @@ describe("ytmusic song_url client fallback", () => {
     expect(typeof res.data?.expiresAt).toBe("number");
   });
 
+  it("recovers the signed-in WEB_REMIX reload failure using a public client", async () => {
+    mocks.getSessionCookies.mockReturnValue({ SAPISID: "test-only", SID: "test-only" });
+    mocks.requestInnerTube
+      .mockResolvedValueOnce({
+        playabilityStatus: { status: "UNPLAYABLE", reason: "The page needs to be reloaded." },
+      })
+      .mockResolvedValueOnce({
+        playabilityStatus: { status: "OK" },
+        streamingData: {
+          adaptiveFormats: [
+            {
+              itag: 140,
+              url: "https://rr2---sn-test.googlevideo.com/videoplayback?id=public-audio",
+              mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+              averageBitrate: 128_000,
+            },
+          ],
+        },
+      });
+
+    const result = await song_url({ id: "publicSong", level: "hq" });
+    expect(result).toMatchObject({ code: 200, data: { client: "ANDROID_VR" } });
+    expect(mocks.requestInnerTube).toHaveBeenCalledTimes(2);
+    expect(mocks.requestInnerTube.mock.calls[0][2]).toMatchObject({
+      clientId: "WEB_REMIX",
+      cookies: { SAPISID: "test-only", SID: "test-only" },
+    });
+    expect(mocks.requestInnerTube.mock.calls[1][2]).toMatchObject({ clientId: "ANDROID_VR" });
+    expect(mocks.requestInnerTube.mock.calls[1][2]).not.toHaveProperty("cookies");
+  });
+
+  it("does not bypass signed-in regional restrictions", async () => {
+    mocks.getSessionCookies.mockReturnValue({ SAPISID: "test-only" });
+    mocks.requestInnerTube.mockResolvedValue({
+      playabilityStatus: { status: "UNPLAYABLE", reason: "Not available in your country" },
+    });
+    const result = await song_url({ id: "regionBlocked" });
+    expect(result.code).toBe(404);
+    expect(mocks.requestInnerTube).toHaveBeenCalledOnce();
+  });
+
   it("stops at an explicit account limit for signed-in playback", async () => {
     mocks.getSessionCookies.mockReturnValue({ test: "fixture" });
     mocks.requestInnerTube.mockResolvedValue({

@@ -324,6 +324,41 @@ describe("单曲失败自动跳曲", () => {
     expect(mocks.status.state).toBe("playing");
   });
 
+  it("YouTube Music 解析失败保留当前曲目并提示错误", async () => {
+    mocks.queue.value = [
+      mocks.tracks[0]!,
+      { ...mocks.tracks[1]!, source: "ytmusic" },
+      mocks.tracks[2]!,
+    ];
+    mocks.resolve.mockImplementationOnce(
+      async (_track: Track, options: { onError?: (error: string) => void }) => {
+        options.onError?.(ErrorCode.URL_RESOLVE_FAILED);
+        return null;
+      },
+    );
+    const { nextTrack } = await import("./index");
+    await nextTrack();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(mocks.media.track?.id).toBe("second");
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith("errors.URL_RESOLVE_FAILED");
+  });
+
+  it("YouTube Music 解码失败也不自动跳过下一首", async () => {
+    mocks.queue.value = [
+      mocks.tracks[0]!,
+      { ...mocks.tracks[1]!, source: "ytmusic" },
+      mocks.tracks[2]!,
+    ];
+    mocks.load.mockResolvedValueOnce({ success: false, error: ErrorCode.FILE_DECODE_ERROR });
+    const { nextTrack } = await import("./index");
+    await nextTrack();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(mocks.media.track?.id).toBe("second");
+    expect(mocks.load).toHaveBeenCalledOnce();
+    expect(mocks.toast).toHaveBeenCalledWith("errors.FILE_DECODE_ERROR");
+  });
+
   it("手动停止会取消待执行的自动跳曲", async () => {
     mocks.load.mockResolvedValueOnce({ success: false, error: ErrorCode.FILE_DECODE_ERROR });
     const { nextTrack, stop } = await import("./index");
