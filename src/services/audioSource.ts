@@ -120,6 +120,8 @@ export interface ResolveTrackSourceOptions {
   onError?: (error: string) => void;
   /** 要跳过的插件 ID 列表 */
   skipPluginIds?: readonly string[];
+  /** 本曲原生音频加载失败后尝试的下一个网易云音质档位，不写入用户设置 */
+  qualityOverride?: QualityLevel;
   /** 是否跳过官方在线接口，直接进入插件兜底 */
   skipOfficialOnline?: boolean;
   /** 是否静默解析 */
@@ -468,7 +470,7 @@ export const resolveTrackSource = async (
     return localPath ? { source: localPath, fromCache: false, provider: "local" } : null;
   }
   const settings = useSettingsStore();
-  const songLevel = settings.player.songLevel;
+  const songLevel = options.qualityOverride ?? settings.player.songLevel;
   if (track.source === "plugin") {
     const resolved = await resolveByPlugin(track, songLevel, options.skipPluginIds);
     if (!resolved.ok) {

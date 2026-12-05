@@ -643,6 +643,7 @@
     "outputInfo": "输出信息",
     "outputSection": "输出信息",
     "sourceSection": "当前音源",
+    "sourceResolution": "实际规格",
     "sourceProvider": "音源平台",
     "sourceBitRate": "音源码率",
     "sourceLocal": "本地文件",

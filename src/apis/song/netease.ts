@@ -20,6 +20,13 @@ const NETEASE_FALLBACK_CHAINS: Record<QualityLevel, readonly QualityLevel[]> = {
   lq: ["lq"],
 };
 
+/** 原生音频加载失败时继续试标准/低码率，不能仅在高音质取址失败时降级。 */
+export const getNeteasePlaybackFallbackChain = (level: QualityLevel): readonly QualityLevel[] => {
+  const original = getNeteaseFallbackChain(level);
+  const lower: QualityLevel[] = level === "lq" ? [] : level === "sq" ? ["lq"] : ["sq", "lq"];
+  return [...new Set<QualityLevel>([...original, ...lower])];
+};
+
 /**
  * 获取网易云指定音质档位的自动降级尝试序列
  * @param level - 目标音质档位

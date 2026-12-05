@@ -643,6 +643,7 @@
     "outputInfo": "Output Information",
     "outputSection": "Output Information",
     "sourceSection": "Current Audio Source",
+    "sourceResolution": "Actual Format",
     "sourceProvider": "Source",
     "sourceBitRate": "Source Bit Rate",
     "sourceLocal": "Local File",

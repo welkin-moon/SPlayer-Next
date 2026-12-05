@@ -23,9 +23,12 @@ const streamInfo = ref<AudioStreamInfo | null>(null);
 
 /** 获取底层真实流信息 */
 const fetchStreamInfo = async () => {
+  const activeSource = status.currentSource;
+  streamInfo.value = null;
+  if (!activeSource || status.trackLoading) return;
   try {
     const res = await window.api.player.getStreamInfo();
-    if (res?.success && res.data) {
+    if (status.currentSource === activeSource && res?.success && res.data) {
       streamInfo.value = res.data;
     }
   } catch {
@@ -35,7 +38,13 @@ const fetchStreamInfo = async () => {
 
 // 弹窗打开或播放状态变化时刷新真实底层数据
 watch(
-  () => [status.audioInfoOpen, status.state, media.track?.id],
+  () => [
+    status.audioInfoOpen,
+    status.state,
+    status.currentSource,
+    status.trackLoading,
+    media.track?.id,
+  ],
   ([open]) => {
     if (open) {
       void fetchStreamInfo();
@@ -45,7 +54,12 @@ watch(
 );
 
 /** 只有已经加载并正在播放/暂停的音轨才可视为当前真实音源；防止切歌时显示上首参数。 */
-const hasLoadedSource = computed(() => status.state === "playing" || status.state === "paused");
+const hasLoadedSource = computed(
+  () =>
+    !status.trackLoading &&
+    Boolean(status.currentSource) &&
+    (status.state === "playing" || status.state === "paused"),
+);
 const quality = computed(() =>
   hasLoadedSource.value ? (media.track?.quality ?? media.detail?.quality) : undefined,
 );
@@ -56,7 +70,9 @@ const sourceProviderText = computed(() => {
     case "ytmusic":
       return "YouTube Music";
     case "netease":
-      return "网易云音乐";
+      return status.currentSource && !/^https?:\/\//i.test(status.currentSource)
+        ? "网易云 · " + t("quality.sourceCached")
+        : "网易云音乐";
     case "qqmusic":
       return "QQ Music";
     case "kugou":
@@ -88,26 +104,28 @@ const fileSizeText = computed(() => {
 });
 
 /** 核心参数小卡片数据 */
+/** 四个一眼能看懂的音源指标；详细声道/码率及硬件参数继续在下方展示。 */
 const coreCards = computed(() => {
-  const currentQuality = quality.value;
-  const currentStream = streamInfo.value;
-
-  const outputSampleRate = currentStream?.outputSampleRate || currentQuality?.sampleRate;
-  const outputBitDepth =
-    currentStream?.outputBits ||
-    (currentQuality?.bitsPerSample && currentQuality.bitsPerSample > 0
-      ? currentQuality.bitsPerSample
-      : 0);
-  const outputChannels = currentStream?.outputChannels || currentQuality?.channels;
-
+  const current = quality.value;
+  const rate = hasLoadedSource.value
+    ? formatSampleRate(streamInfo.value?.sourceSampleRate || current?.sampleRate)
+    : "--";
+  const bits = hasLoadedSource.value
+    ? formatBitDepth(streamInfo.value?.sourceBits || current?.bitsPerSample)
+    : "--";
   return [
-    { label: t("quality.sampleRate"), value: formatSampleRate(outputSampleRate) },
-    { label: t("quality.bitDepth"), value: formatBitDepth(outputBitDepth) },
-    { label: t("quality.sourceBitRate"), value: formatBitRate(currentQuality?.bitRate) },
-    { label: t("quality.channels"), value: formatChannels(outputChannels, t) },
+    {
+      label: t("quality.sourceProvider"),
+      value: hasLoadedSource.value ? sourceProviderText.value : "--",
+    },
+    { label: t("quality.codec"), value: codecText.value },
+    {
+      label: t("quality.sourceResolution"),
+      value: rate === "--" && bits === "--" ? "--" : rate + " / " + bits,
+    },
+    { label: t("quality.fileSize"), value: fileSizeText.value },
   ];
 });
-
 /** 当前生效的物理输出设备名称 */
 const currentDeviceName = computed(() => {
   if (streamInfo.value?.deviceName) {

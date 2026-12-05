@@ -30,6 +30,8 @@ import * as autoClose from "@/services/autoClose";
 import * as cacheScheduler from "@/services/cacheScheduler";
 import { getDeviceVolume, setDeviceVolume } from "@/services/deviceVolume";
 import { resolveTrackSource, type ResolvedTrackSource } from "@/services/audioSource";
+import { getNeteasePlaybackFallbackChain } from "@/apis/song/netease";
+import type { QualityLevel } from "@/utils/quality";
 import {
   consumePreloadedTrack,
   disposeNextTrackPreload,
@@ -76,6 +78,8 @@ interface SourceRetryState {
   skipCache: boolean;
   /** 是否已放弃官方在线接口，后续仅尝试插件 */
   skipOfficialOnline: boolean;
+  /** 本次播放尝试的下一音质，不改变用户选定档位 */
+  qualityOverride?: QualityLevel;
   /** 已尝试且需跳过的插件 ID */
   skippedPluginIds: Set<string>;
 }
@@ -291,6 +295,7 @@ export const load = async (
 const markRetryableSourceFailure = (
   resolved: ResolvedTrackSource,
   retry: SourceRetryState,
+  track: Track,
 ): boolean => {
   if (resolved.provider === "download" && !retry.skipDownloaded) {
     retry.skipDownloaded = true;
@@ -301,6 +306,21 @@ const markRetryableSourceFailure = (
     return true;
   }
   if (resolved.provider === "official" && !retry.skipOfficialOnline) {
+    if (track.source === "netease") {
+      const requested = useSettingsStore().player.songLevel ?? "hq";
+      const grades = getNeteasePlaybackFallbackChain(requested);
+      const actual = retry.qualityOverride ?? resolved.resolvedMeta?.qualityLevel ?? requested;
+      const index = grades.indexOf(actual);
+      const next = index >= 0 ? grades[index + 1] : undefined;
+      if (next) {
+        // 已成功取址却不能读取/解码的音频，不直接标记官方接口失败。
+        // 改用下一档重新获取 URL；不要重新命中原音质的缓存或下载。
+        retry.qualityOverride = next;
+        retry.skipDownloaded = true;
+        retry.skipCache = true;
+        return true;
+      }
+    }
     retry.skipOfficialOnline = true;
     return true;
   }
@@ -366,6 +386,7 @@ const loadTrackSourceWithFallback = async (
         skipDownloaded: retry.skipDownloaded,
         skipCache: retry.skipCache,
         skipOfficialOnline: retry.skipOfficialOnline,
+        ...(retry.qualityOverride ? { qualityOverride: retry.qualityOverride } : {}),
         skipPluginIds: [...retry.skippedPluginIds],
         shouldContinue: () => token === trackToken,
       }));
@@ -407,7 +428,7 @@ const loadTrackSourceWithFallback = async (
     if (
       !result.error ||
       !isSkippableError(result.error) ||
-      !markRetryableSourceFailure(resolved, retry)
+      !markRetryableSourceFailure(resolved, retry, track)
     )
       return lastFailure;
   }
@@ -474,8 +495,14 @@ const loadTrack = async (
       void window.api.player.stop();
       useMediaStore().setLyric(null, null);
     }
-    // YouTube Music 的解析或解码故障必须保留用户刚点开的曲目。
-    if (loaded.error && !restart && track.source !== "ytmusic" && isSkippableError(loaded.error)) {
+    // 网易云与 YTM 解析/加载失败后保留原曲。其他来源暂沿用原队列策略。
+    if (
+      loaded.error &&
+      !restart &&
+      track.source !== "netease" &&
+      track.source !== "ytmusic" &&
+      isSkippableError(loaded.error)
+    ) {
       await skipOnFailure(myToken, autoPlay);
     } else if (loaded.error) {
       handleError(loaded.error);
@@ -601,7 +628,10 @@ export const recoverFromSourceFailure = async (
     isSkippableError(error)
       ? activeSourceProvider
       : undefined;
-  const canReload = brokenDiskSource || canRefreshUrl(track, failure);
+  const canReload =
+    brokenDiskSource ||
+    canRefreshUrl(track, failure) ||
+    (track.source === "netease" && isSkippableError(error));
   const position = failure.position;
   const progressed =
     failure.generation !== undefined &&
@@ -616,6 +646,7 @@ export const recoverFromSourceFailure = async (
   }
   if (
     failure.generation !== undefined &&
+    track.source !== "netease" &&
     track.source !== "ytmusic" &&
     status.repeatMode !== "one" &&
     wasPlaying &&

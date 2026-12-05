@@ -20,6 +20,7 @@ vi.mock("@/apis/netease", () => ({
 import {
   classifyNeteasePlayUrl,
   getNeteaseFallbackChain,
+  getNeteasePlaybackFallbackChain,
   mapNeteaseLevelToQuality,
   resolveNeteaseDownloadUrl,
   resolveNeteaseUrl,
@@ -37,6 +38,20 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
+describe("网易云真实播放失败时的音质降级", () => {
+  it("保留原有取址策略，音频加载失败时还可降至 SQ/LQ", () => {
+    expect(getNeteaseFallbackChain("hq")).toEqual(["hq"]);
+    expect(getNeteasePlaybackFallbackChain("hq")).toEqual(["hq", "sq", "lq"]);
+    expect(getNeteasePlaybackFallbackChain("lq")).toEqual(["lq"]);
+    expect(getNeteasePlaybackFallbackChain("hi-res")).toEqual([
+      "hi-res",
+      "lossless",
+      "hq",
+      "sq",
+      "lq",
+    ]);
+  });
+});
 describe("网易云音质映射与降级链", () => {
   it("双向映射网易云高阶音质标识并忽略原型键", () => {
     expect(mapNeteaseLevelToQuality("jymaster")).toBe("jymaster");
