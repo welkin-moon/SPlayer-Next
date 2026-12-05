@@ -113,6 +113,50 @@ describe("音源解析失败原因", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
+
+  it("YouTube Music 将实际解析到的媒体大小和有效期传给播放器", async () => {
+    const expiresAt = Date.now() + 3_600_000;
+    mocks.ytmusic.mockResolvedValueOnce({
+      available: true,
+      url: "https://rr1---sn-test.googlevideo.com/videoplayback?id=song",
+      format: "m4a",
+      size: 5_000_000,
+      expiresAt,
+      isTrial: false,
+    });
+    const track: Track = {
+      id: "ytmSong",
+      source: "ytmusic",
+      title: "song",
+      artists: [],
+      duration: 1000,
+    };
+    const result = await resolveTrackSource(track);
+    expect(result).toMatchObject({
+      source: "https://rr1---sn-test.googlevideo.com/videoplayback?id=song",
+      provider: "official",
+      resolvedMeta: { fileSize: 5_000_000, bindFileSize: true },
+    });
+    expect(result?.refreshAt).toBe(expiresAt - 60_000);
+  });
+
+  it("YouTube Music 未返回文件大小时不沿用目录或上次音源大小", async () => {
+    mocks.ytmusic.mockResolvedValueOnce({
+      available: true,
+      url: "https://rr1---sn-test.googlevideo.com/videoplayback?id=unknown",
+      isTrial: false,
+    });
+    const track: Track = {
+      id: "ytmUnknown",
+      source: "ytmusic",
+      title: "song",
+      artists: [],
+      duration: 1000,
+      fileSize: 9_000_000,
+    };
+    const result = await resolveTrackSource(track);
+    expect(result?.resolvedMeta).toEqual({ bindFileSize: true });
+  });
   it.each(["netease", "qqmusic", "kugou", "ytmusic"] as const)(
     "%s API 异常不会被无插件覆盖",
     async (source) => {

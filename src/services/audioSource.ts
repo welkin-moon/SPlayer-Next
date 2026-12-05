@@ -367,7 +367,22 @@ const resolveOnlineUrl = async (
     try {
       const resolved = await resolveYTMusicUrl(track, songLevel);
       if (resolved.available) {
-        return { ok: true, url: resolved.url, isTrial: false, provider: "official" };
+        // 解析器返回的是本次选择的实际音频流；把精确体积传到播放器
+        // 和“当前音源”面板，未知时清掉目录遗留的大小。
+        const resolvedMeta: ResolvedQualityMeta = {
+          ...(resolved.size && resolved.size > 0 ? { fileSize: resolved.size } : {}),
+          bindFileSize: true,
+        };
+        return {
+          ok: true,
+          url: resolved.url,
+          isTrial: false,
+          provider: "official",
+          resolvedMeta,
+          ...(resolved.expiresAt
+            ? { refreshAt: Math.max(Date.now(), resolved.expiresAt - 60_000) }
+            : {}),
+        };
       }
       if (resolved.errorCode === ErrorCode.YTMUSIC_STREAM_LIMIT) {
         return { ok: false, errorCode: resolved.errorCode };
