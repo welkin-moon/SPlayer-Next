@@ -8,6 +8,7 @@ import { cookieToJson } from "@main/apis/netease/core/cookie";
 /** 允许的最大 Cookie 原始长度（64 KB，兼容 Cookie-Editor JSON 导出） */
 const MAX_COOKIE_RAW_LENGTH = 65_536;
 const COOKIE_NAME_RE = /^[A-Za-z0-9_.-]{1,128}$/;
+const COOKIE_DOMAIN_RE = /(?:^|\.)(?:youtube|google)\.com$/i;
 /** 登录态必需的核心会话 Cookie，仅有 SAPISID 无法通过鉴权 */
 const SESSION_COOKIE_KEYS = ["SID", "HSID", "SSID", "__Secure-1PSID", "__Secure-3PSID"];
 
@@ -78,11 +79,7 @@ const parseCookieEditorJson = (text: string): Record<string, string> | null => {
     for (const entry of parsed) {
       if (!entry || typeof entry !== "object") continue;
       const item = entry as { name?: unknown; value?: unknown; domain?: unknown };
-      if (
-        typeof item.domain === "string" &&
-        item.domain &&
-        !/youtube\.com|google\.com/i.test(item.domain)
-      ) {
+      if (typeof item.domain === "string" && item.domain && !COOKIE_DOMAIN_RE.test(item.domain)) {
         continue;
       }
       putCookie(result, item.name, item.value);
@@ -108,7 +105,7 @@ const parseNetscapeCookies = (text: string): Record<string, string> => {
     const cols = line.split("\t");
     if (cols.length < 7) continue;
     const domain = cols[0];
-    if (domain && !/youtube\.com|google\.com/i.test(domain)) continue;
+    if (domain && !COOKIE_DOMAIN_RE.test(domain)) continue;
     putCookie(result, cols[5], cols.slice(6).join("\t"));
   }
   return result;

@@ -1,4 +1,5 @@
 import type { Track } from "@shared/types/player";
+import { normalizeYTMusicQuality } from "./ytmusicTrack";
 import { isPlatform } from "@shared/types/platform";
 import type { OnlineQualityLevel } from "@shared/types/plugin";
 
@@ -20,7 +21,8 @@ export const buildSongCacheKey = (
     return `o:kugou:${track.id}:${track.extId ?? ""}:${qualityLevel}`;
   }
   if (isPlatform(track.source) && track.id) {
-    return `o:${track.source}:${track.id}:${qualityLevel}`;
+    const level = track.source === "ytmusic" ? normalizeYTMusicQuality(qualityLevel) : qualityLevel;
+    return `o:${track.source}:${track.id}:${level}`;
   }
   return null;
 };

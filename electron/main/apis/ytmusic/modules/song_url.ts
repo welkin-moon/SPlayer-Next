@@ -1,26 +1,21 @@
 import { coreLog } from "@main/utils/logger";
+import { normalizeYTMusicQuality } from "@shared/utils/ytmusicTrack";
 import type { YTMSongUrlResponse } from "@shared/types/platform/ytmusic";
 import { YTM_PLAYER_CLIENT_ORDER } from "../core/config";
 import { requestInnerTube } from "../core/request";
+import { getYTMusicSessionSnapshot, isYTMusicSessionCurrent } from "../core/session";
 import { pickAudioFormats } from "../core/stream";
 import { rememberYTMusicStreamMeta } from "../core/streamProxy";
-import type {
-  InnerTubePlayerResponse,
-  YTMParams,
-  YTMPreferContainer,
-  YTMQualityLevel,
-} from "../core/types";
-
-const VALID_LEVELS = new Set<YTMQualityLevel>(["lq", "sq", "hq", "lossless", "hi-res"]);
+import type { InnerTubePlayerResponse, YTMParams, YTMPreferContainer } from "../core/types";
 
 /** 多客户端回退的总超时预算（毫秒） */
 const SONG_URL_DEADLINE_MS = 20_000;
 
-const normalizeLevel = (raw: unknown): YTMQualityLevel =>
-  typeof raw === "string" && VALID_LEVELS.has(raw as YTMQualityLevel)
-    ? (raw as YTMQualityLevel)
-    : "hq";
-
+/**
+ * 计算响应直链的截止时间
+ * @param expiresInSeconds - 上游提供的有效秒数
+ * @returns 绝对截止时间
+ */
 const computeExpiresAt = (expiresInSeconds: string | undefined): number | undefined => {
   const sec = Number(expiresInSeconds);
   if (!Number.isFinite(sec) || sec <= 0) return undefined;
@@ -38,15 +33,20 @@ export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> =
     return { code: 400, message: "missing videoId" };
   }
 
-  const level = normalizeLevel(params.level);
+  const level = normalizeYTMusicQuality(params.level);
   const preferContainer: YTMPreferContainer = params.preferContainer === "m4a" ? "m4a" : "auto";
   const deadline = Date.now() + SONG_URL_DEADLINE_MS;
+  const session = getYTMusicSessionSnapshot();
+  // 已登录的请求遵守当前账号的播放结果，不切换成匿名客户端重试
+  const clients = Object.keys(session.cookies).length
+    ? (["WEB_REMIX"] as const)
+    : YTM_PLAYER_CLIENT_ORDER;
   let lastReason = "no playable audio stream";
   let transportFailures = 0;
   let businessFailures = 0;
 
-  for (let i = 0; i < YTM_PLAYER_CLIENT_ORDER.length; i++) {
-    const clientId = YTM_PLAYER_CLIENT_ORDER[i];
+  for (let i = 0; i < clients.length; i++) {
+    const clientId = clients[i];
     const remainingMs = deadline - Date.now();
     if (remainingMs < 1500) {
       transportFailures++;
@@ -56,7 +56,7 @@ export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> =
 
     const perClientBudget = Math.min(
       remainingMs,
-      Math.max(4000, Math.floor(remainingMs / (YTM_PLAYER_CLIENT_ORDER.length - i))),
+      Math.max(4000, Math.floor(remainingMs / (clients.length - i))),
     );
 
     try {
@@ -67,10 +67,36 @@ export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> =
           contentCheckOk: true,
           racyCheckOk: true,
         },
-        { clientId, timeoutMs: perClientBudget },
+        {
+          clientId,
+          timeoutMs: perClientBudget,
+          ...(clientId === "WEB_REMIX" ? { cookies: session.cookies } : {}),
+        },
       );
 
-      const status = res.playabilityStatus?.status;
+      if (!isYTMusicSessionCurrent(session.generation))
+        return { code: 409, message: "session changed" };
+      const { status, reason, messages, errorScreen } = res.playabilityStatus ?? {};
+      const renderer = errorScreen?.playerErrorMessageRenderer;
+      const notices = [
+        reason,
+        ...(Array.isArray(messages) ? messages : []),
+        renderer?.reason?.simpleText,
+        renderer?.reason?.runs?.map(({ text }) => text).join(""),
+        renderer?.subreason?.simpleText,
+        renderer?.subreason?.runs?.map(({ text }) => text).join(""),
+      ];
+      if (
+        notices.some(
+          (text) =>
+            typeof text === "string" &&
+            /(?:account is being used (?:in another location|on another device)|too many devices streaming on your plan)/i.test(
+              text,
+            ),
+        )
+      ) {
+        return { code: 409, streamLimit: true };
+      }
       if (status && status !== "OK") {
         businessFailures++;
         lastReason = `${clientId}: ${status} (${res.playabilityStatus?.reason ?? "unavailable"})`;

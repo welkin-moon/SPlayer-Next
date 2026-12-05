@@ -1765,12 +1765,15 @@
       "label": "Appearance Style",
       "description": "How the application background is rendered",
       "solid": "Solid color",
-      "image": "Custom image"
+      "image": "Custom background"
     },
     "backgroundImage": {
-      "label": "Background Image",
-      "description": "Pick a local image as the app background",
-      "select": "Choose image",
+      "label": "Background File",
+      "description": "Choose a local image, self-contained HTML, MP4, or MOV. HTML uses inline styles and embedded assets.",
+      "select": "Choose background",
+      "importFailed": "Could not import this background. Check the file type and size.",
+      "fileFailed": "Could not open this background. Choose the file again.",
+      "videoFailed": "This video could not play. Try an MP4 encoded with H.264.",
       "replace": "Replace",
       "clear": "Clear"
     },
@@ -1784,7 +1787,7 @@
     },
     "backgroundScale": {
       "label": "Scale",
-      "description": "Background image scale factor"
+      "description": "Scale of an image or video background"
     },
     "layoutMode": {
       "label": "Layout Mode",
@@ -2636,6 +2639,8 @@
     "NETEASE_LOGIN_EXPIRED": "Login expired; switched to guest mode",
     "NETEASE_VIP_REQUIRED": "This track requires a membership or separate purchase",
     "NETEASE_TRIAL_DISABLED": "Only a trial is available; enable trial playback in settings",
+    "YTMUSIC_DOWNLOAD_DISABLED": "Enable playback URL downloads in Download settings, then retry this YouTube Music track.",
+    "YTMUSIC_STREAM_LIMIT": "Your YouTube Music account has reached its streaming limit. Pause playback on the other device or app, then retry. Manage signed-in devices at https://myaccount.google.com/device-activity",
     "NETEASE_UNAVAILABLE": "No source is currently available for this track",
     "SCAN_NO_DIRS": "No scan directories configured",
     "SCAN_DIR_EXISTS": "Directory already exists",

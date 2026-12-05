@@ -4,6 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DownloadRequest, DownloadResolvePayload, DownloadTask } from "@shared/types/download";
+import { ErrorCode } from "@shared/types/errors";
+import { callYTMusic } from "@main/apis/ytmusic";
+import { fetchYTMusicDownloadStream } from "@main/apis/ytmusic/core/streamProxy";
 import type { SongCacheEntry } from "./songCache";
 
 const state = vi.hoisted(() => ({
@@ -159,6 +162,54 @@ describe("下载管理器播放缓存复用与防设备冲突节流", () => {
     vi.useRealTimers();
     vi.unstubAllGlobals();
     await fs.rm(path.dirname(state.downloadDir), { recursive: true, force: true });
+  });
+
+  it("等待同曲媒体传输后才解析和下载，保留选中的音频容器", async () => {
+    const req = makeRequest({ qualityLevel: "hq" });
+    req.track = { ...req.track, id: "trackYTM123", source: "ytmusic" };
+    req.tagOptions = {
+      embedCover: false,
+      embedMeta: false,
+      embedLyric: false,
+      writeLrc: false,
+      saveTtml: false,
+    };
+    const bytes = Buffer.from([0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x23, 0x45]);
+    const url = "https://media.googlevideo.com/videoplayback?id=fixture";
+    vi.mocked(callYTMusic).mockResolvedValue({
+      code: 200,
+      data: { url, ext: "webm", codec: "opus", bitrate: 145_000, contentLength: bytes.length },
+    });
+    vi.mocked(fetchYTMusicDownloadStream).mockResolvedValue(
+      new Response(bytes, { headers: { "content-type": "audio/webm" } }),
+    );
+    const dm = await import("./downloadManager");
+    const { acquireYTMusicTransfer } = await import("@main/apis/ytmusic/core/transfer");
+    const release = await acquireYTMusicTransfer(req.track.id, new AbortController().signal);
+    try {
+      dm.enqueue(req);
+      await new Promise((resolve) => setTimeout(resolve, 25));
+      expect(callYTMusic).not.toHaveBeenCalled();
+    } finally {
+      release();
+    }
+    const task = await waitTaskFinished(req.taskId);
+    expect(task.status).toBe("done");
+    expect(task.filePath).toMatch(/\.webm$/);
+    expect(await fs.readFile(task.filePath!)).toEqual(bytes);
+  });
+
+  it("把账号上限交给下载界面并拒绝开始网络下载", async () => {
+    const req = makeRequest();
+    req.track = { ...req.track, id: "trackYTM123", source: "ytmusic" };
+    vi.mocked(callYTMusic).mockResolvedValue({ code: 409, streamLimit: true });
+    const dm = await import("./downloadManager");
+    dm.enqueue(req);
+    expect(await waitTaskFinished(req.taskId)).toMatchObject({
+      status: "failed",
+      errorCode: ErrorCode.YTMUSIC_STREAM_LIMIT,
+    });
+    expect(fetchYTMusicDownloadStream).not.toHaveBeenCalled();
   });
 
   it("命中同音质播放缓存时直接复制音频并写标签与歌词文件，不发起网络下载", async () => {

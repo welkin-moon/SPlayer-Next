@@ -83,6 +83,7 @@ export interface YTMSongUrlResponse {
   code: number;
   message?: string;
   networkError?: boolean;
+  streamLimit?: boolean;
   data?: YTMSongUrlData;
 }
 

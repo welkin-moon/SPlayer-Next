@@ -42,6 +42,11 @@ export enum ErrorCode {
   /** 在线歌曲暂无可用官方音源 */
   NETEASE_UNAVAILABLE = "NETEASE_UNAVAILABLE",
 
+  /** YouTube Music 明确报告账号同时播放限制 */
+  YTMUSIC_STREAM_LIMIT = "YTMUSIC_STREAM_LIMIT",
+  /** 下载需要启用播放地址下载模式 */
+  YTMUSIC_DOWNLOAD_DISABLED = "YTMUSIC_DOWNLOAD_DISABLED",
+
   // 标签编辑相关
   /** 读取文件标签失败 */
   TAG_READ_FAILED = "TAG_READ_FAILED",

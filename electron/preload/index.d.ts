@@ -103,6 +103,7 @@ declare global {
         resolve: (track: Track, source: MotionCoverSource) => Promise<string | null>;
       };
       theme: {
+        readBackgroundHtml: (url: string) => Promise<string | null>;
         pickBackgroundImage: () => Promise<string | null>;
         clearBackgroundImages: () => Promise<void>;
       };

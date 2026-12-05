@@ -54,5 +54,9 @@ export const handleError = (error: string): void => {
       .finally(() => pendingCritical.delete(error));
     return;
   }
-  toast.error(message);
+  if (error === ErrorCode.YTMUSIC_STREAM_LIMIT) {
+    toast.error(message, { duration: 12_000, closable: true });
+  } else {
+    toast.error(message);
+  }
 };

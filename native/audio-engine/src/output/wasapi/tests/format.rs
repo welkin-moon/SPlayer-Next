@@ -44,3 +44,16 @@ fn bit_depth_candidates_cover_packed_and_extended_device_formats() {
     assert_eq!(container_candidates(24), vec![32, 24]);
     assert_eq!(container_candidates(32), vec![32]);
 }
+
+/// 验证高采样率优先，且常见采样率不会重复探测
+#[test]
+fn sample_rate_candidates_prefer_source_without_repeating_it() {
+    assert_eq!(
+        sample_rate_candidates(96_000),
+        vec![96_000, 48_000, 44_100, 192_000]
+    );
+    assert_eq!(
+        sample_rate_candidates(88_200),
+        vec![88_200, 48_000, 44_100, 96_000, 192_000]
+    );
+}

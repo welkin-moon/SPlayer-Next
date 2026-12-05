@@ -18,16 +18,12 @@ import { toast } from "@/composables/useToast";
  */
 const resolvePayload = async (payload: DownloadResolvePayload): Promise<DownloadResolution> => {
   const { tagOptions } = payload;
-  const preferTaggable = Boolean(
-    tagOptions.embedMeta || tagOptions.embedCover || tagOptions.embedLyric,
-  );
   let source: DownloadSource | null = null;
   if (!payload.skipAudioSource) {
     source = await resolveDownloadSource(
       payload.track,
       payload.qualityLevel,
       payload.usePlaybackForDownload,
-      preferTaggable,
     );
     if (!source) throw new Error("no download source");
   }

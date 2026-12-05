@@ -1,3 +1,4 @@
+import { normalizeYTMusicQuality } from "@shared/utils/ytmusicTrack";
 import type { AudioQuality, Track, TrackSource } from "@shared/types/player";
 import type { OnlineQualityLevel, PluginQuality } from "@shared/types/plugin";
 import { formatFileSize } from "@/utils/format";
@@ -123,6 +124,7 @@ export const getAvailableQualityLevels = (
   source?: TrackSource,
   order: "asc" | "desc" = "asc",
 ): readonly QualityLevel[] => {
+  if (source === "ytmusic") return order === "desc" ? ["hq", "sq", "lq"] : ["lq", "sq", "hq"];
   const isNeteaseOrGlobal = !source || source === "netease";
   if (isNeteaseOrGlobal) {
     return order === "desc" ? QUALITY_LEVELS_DESC : ONLINE_QUALITY_LEVELS;
@@ -139,7 +141,10 @@ export const getAvailableQualityLevels = (
 export const getEffectiveQualityLevel = (
   level: QualityLevel,
   source?: TrackSource,
-): QualityLevel => (!source || source === "netease" ? level : toPluginQuality(level));
+): QualityLevel => {
+  if (source === "ytmusic") return normalizeYTMusicQuality(level);
+  return !source || source === "netease" ? level : toPluginQuality(level);
+};
 
 /**
  * 判断音质等级；优先采用已知档位，信息不全时回落到 LQ

@@ -59,6 +59,9 @@ export interface InnerTubeAdaptiveFormat {
   averageBitrate?: number;
   contentLength?: string;
   audioQuality?: string;
+  drmFamilies?: unknown[];
+  drmTrackType?: string;
+  licenseInfos?: unknown[];
   audioSampleRate?: string;
   audioChannels?: number;
   approxDurationMs?: string;
@@ -68,6 +71,10 @@ export interface InnerTubePlayerResponse {
   playabilityStatus?: {
     status?: string;
     reason?: string;
+    messages?: string[];
+    errorScreen?: {
+      playerErrorMessageRenderer?: { reason?: InnerTubeText; subreason?: InnerTubeText };
+    };
   };
   streamingData?: {
     expiresInSeconds?: string;

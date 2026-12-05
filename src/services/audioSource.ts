@@ -353,6 +353,9 @@ const resolveOnlineUrl = async (
       if (resolved.available) {
         return { ok: true, url: resolved.url, isTrial: false, provider: "official" };
       }
+      if (resolved.errorCode === ErrorCode.YTMUSIC_STREAM_LIMIT) {
+        return { ok: false, errorCode: resolved.errorCode };
+      }
       officialErrorCode = resolved.errorCode;
     } catch (err) {
       console.warn("[audio-source] official YTMusic URL resolve failed:", err);

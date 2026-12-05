@@ -701,6 +701,12 @@ const api = {
       ipcRenderer.invoke("motionCover:resolve", track, source),
   },
   theme: {
+    /**
+     * 读取已导入的 HTML 背景
+     * @param url - 应用生成的背景地址
+     */
+    readBackgroundHtml: (url: string): Promise<string | null> =>
+      ipcRenderer.invoke("theme:readBackgroundHtml", url),
     // 弹出文件选择框
     pickBackgroundImage: (): Promise<string | null> =>
       ipcRenderer.invoke("theme:pickBackgroundImage"),

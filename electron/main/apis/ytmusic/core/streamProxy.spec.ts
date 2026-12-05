@@ -119,6 +119,14 @@ describe("ytmusic streamProxy redirect allowlist, fallback & playback-emulated d
     );
   });
 
+  it("blocks untrusted or expired signed URLs without opening a media connection", async () => {
+    await expect(fetchYTMusicDownloadStream("https://example.invalid/audio")).rejects.toThrow(
+      "Blocked untrusted",
+    );
+    await expect(fetchYTMusicDownloadStream(CDN1 + "&expire=1")).rejects.toThrow("Expired");
+    expect(mocks.fetchWithYTMusicProxy).not.toHaveBeenCalled();
+  });
+
   it("refreshes expired or 403 YTM download URLs automatically once before failing", async () => {
     rememberYTMusicStreamMeta(CDN1, {
       clientId: "ANDROID_VR",

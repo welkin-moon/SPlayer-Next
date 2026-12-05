@@ -573,7 +573,7 @@ export const registerPlayerIpc = (): void => {
       if (seq !== loadSeq || inst !== getPlayer()) return fail(ErrorCode.LOAD_SUPERSEDED);
       source = streamingSource?.url ?? source;
       if (authoritative?.source === "ytmusic" && /^https?:\/\//i.test(source)) {
-        source = await createYTMusicStreamRelayUrl(source);
+        source = await createYTMusicStreamRelayUrl(source, [], authoritative.id);
         if (seq !== loadSeq || inst !== getPlayer()) return fail(ErrorCode.LOAD_SUPERSEDED);
       }
       const loadingEvent = {

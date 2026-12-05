@@ -10,6 +10,7 @@ import { app } from "electron";
 import { store } from "@main/store";
 import { getSongCacheDir } from "@main/utils/config";
 import { songCacheLog } from "@main/utils/logger";
+import { acquireYTMusicTransfer } from "@main/apis/ytmusic/core/transfer";
 import { fetchTrustedYTMusicStreamAutoFallback } from "@main/apis/ytmusic/core/streamProxy";
 import type { TrackSource } from "@shared/types/player";
 import {
@@ -257,8 +258,13 @@ const runDownload = async (
   const filename = filenameFor(cacheKey);
   const finalPath = absPath(filename);
   const partPath = `${finalPath}.part`;
+  let release: (() => void) | undefined;
 
   try {
+    if (source === "ytmusic") {
+      const videoId = cacheKey.split(":")[2] ?? cacheKey;
+      release = await acquireYTMusicTransfer(videoId, controller.signal);
+    }
     await fsp.mkdir(cacheDir, { recursive: true });
     if (source === "streaming") {
       const identity = parseStreamingSource(streamUrl);
@@ -339,6 +345,8 @@ const runDownload = async (
       songCacheLog.error(`[fetch] error key=${cacheKey}`, err);
     }
     return null;
+  } finally {
+    release?.();
   }
 };
 

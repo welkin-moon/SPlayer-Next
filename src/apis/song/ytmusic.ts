@@ -44,6 +44,9 @@ export const resolveYTMusicUrl = async (
         isTrial: false,
       };
     }
+    if (result.streamLimit) {
+      return { available: false, errorCode: ErrorCode.YTMUSIC_STREAM_LIMIT };
+    }
     if (result.code === 503 || result.networkError) {
       return { available: false, errorCode: ErrorCode.NETWORK_ERROR };
     }

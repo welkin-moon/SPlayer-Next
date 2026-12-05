@@ -1,6 +1,8 @@
 import http from "node:http";
 import crypto from "node:crypto";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
+import { acquireYTMusicTransfer } from "./transfer";
 import { fetchWithYTMusicProxy } from "@main/utils/proxy";
 import { YTM_CLIENTS } from "./config";
 import { isTrustedAudioStreamUrl } from "./stream";
@@ -19,6 +21,7 @@ const EXPIRY_BUFFER_MS = 60_000;
 
 interface StreamEntry {
   urls: string[];
+  videoId?: string;
   clientId?: YTMClientId;
 }
 
@@ -212,20 +215,34 @@ export const fetchYTMusicDownloadStream = async (
   initialUrl: string,
   options: YTMusicDownloadStreamOptions = {},
 ): Promise<Response> => {
+  if (!isTrustedAudioStreamUrl(initialUrl))
+    throw new Error("Blocked untrusted YouTube Music media URL");
   const chunkSize = options.chunkSize ?? DEFAULT_RANGE_CHUNK_BYTES;
   const paceMs = options.paceMs ?? DEFAULT_CHUNK_PACE_MS;
   let activeUrl = initialUrl;
   let meta = streamMetaCache.get(activeUrl);
   let refreshed = false;
 
-  // 队列等待导致直链即将过期时，提前静默续签一次
-  if (meta?.expiresAt && Date.now() >= meta.expiresAt - EXPIRY_BUFFER_MS && options.refreshUrl) {
+  // 元数据被淘汰后仍能识别签名直链的过期时间
+  const signedExpiry = new URL(initialUrl).searchParams.get("expire");
+  const expiry = Math.min(
+    meta?.expiresAt ?? Infinity,
+    signedExpiry === null ? Infinity : Number(signedExpiry) * 1000,
+  );
+  if ((!Number.isFinite(expiry) && expiry !== Infinity) || expiry <= 0) {
+    throw new Error("Invalid YouTube Music stream expiry");
+  }
+  if (Date.now() >= expiry - EXPIRY_BUFFER_MS && options.refreshUrl) {
     const fresh = await options.refreshUrl(meta);
     if (fresh && isTrustedAudioStreamUrl(fresh)) {
       activeUrl = fresh;
       meta = streamMetaCache.get(fresh) ?? meta;
       refreshed = true;
+    } else if (Date.now() >= expiry) {
+      throw new Error("Expired YouTube Music stream URL");
     }
+  } else if (Date.now() >= expiry) {
+    throw new Error("Expired YouTube Music stream URL");
   }
 
   const openFirstRange = async (
@@ -234,7 +251,7 @@ export const fetchYTMusicDownloadStream = async (
   ): Promise<{ res: Response; usedUrl: string; headers: Record<string, string> }> => {
     const baseHeaders = buildYTMusicPlaybackHeaders(streamMeta?.clientId);
     const rangeHeaders = { ...baseHeaders, Range: `bytes=0-${chunkSize - 1}` };
-    const candidates = Array.from(new Set([url, ...(streamMeta?.fallbacks ?? [])]));
+    const candidates = [url];
     let lastStatus = 0;
     let lastError: unknown = new Error("No YouTube Music stream URL provided");
 
@@ -284,9 +301,16 @@ export const fetchYTMusicDownloadStream = async (
   const rangeInfo =
     firstRes.status === 206 ? parseContentRange(firstRes.headers.get("content-range")) : null;
 
-  // 若服务端直接返回 200（不支持 Range）或无法解析总长，直接透传单流
-  if (!rangeInfo || !firstRes.body) {
-    return firstRes;
+  if (firstRes.status === 200) return firstRes;
+  if (
+    !rangeInfo ||
+    rangeInfo.start !== 0 ||
+    rangeInfo.end < 0 ||
+    rangeInfo.end > Math.min(chunkSize - 1, rangeInfo.total - 1) ||
+    !firstRes.body
+  ) {
+    await firstRes.body?.cancel();
+    throw new Error("Invalid YouTube Music initial range");
   }
 
   const contentType = firstRes.headers.get("content-type") ?? "audio/mp4";
@@ -301,72 +325,60 @@ export const fetchYTMusicDownloadStream = async (
 
   const firstBody = firstRes.body;
   let nextOffset = rangeInfo.end + 1;
+  const { total } = rangeInfo;
+  const stream = Readable.from(
+    (async function* () {
+      yield* Readable.fromWeb(firstBody as never);
 
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const pumpBody = async (body: ReadableStream<Uint8Array>): Promise<void> => {
-        const reader = body.getReader();
-        try {
-          while (true) {
-            const { done, value } = await reader.read();
-            if (done) break;
-            if (value) controller.enqueue(value);
-          }
-        } finally {
-          reader.releaseLock();
+      while (nextOffset < total) {
+        if (options.signal?.aborted) {
+          throw options.signal.reason ?? new Error("aborted");
         }
-      };
+        await sleepWithAbort(paceMs, options.signal);
 
-      try {
-        await pumpBody(firstBody);
+        const chunkEnd = Math.min(nextOffset + chunkSize - 1, total - 1);
+        let chunkRes: Response | null = null;
+        let chunkErr: unknown;
 
-        while (nextOffset < rangeInfo.total) {
-          if (options.signal?.aborted) {
-            throw options.signal.reason ?? new Error("aborted");
-          }
-          await sleepWithAbort(paceMs, options.signal);
-
-          const chunkEnd = Math.min(nextOffset + chunkSize - 1, rangeInfo.total - 1);
-          let chunkRes: Response | null = null;
-          let chunkErr: unknown;
-
-          for (let attempt = 0; attempt <= MAX_CHUNK_RETRIES; attempt++) {
-            try {
-              const res = await fetchTrustedYTMusicStream(usedUrl, {
-                headers: { ...baseHeaders, Range: `bytes=${nextOffset}-${chunkEnd}` },
-                signal: options.signal,
-              });
-              if (res.status === 206 || res.ok) {
-                chunkRes = res;
-                break;
-              }
-              await res.body?.cancel().catch(() => {});
-              chunkErr = new Error(`HTTP ${res.status}`);
-            } catch (err) {
-              chunkErr = err;
-              if (options.signal?.aborted) throw err;
+        for (let attempt = 0; attempt <= MAX_CHUNK_RETRIES; attempt++) {
+          try {
+            const res = await fetchTrustedYTMusicStream(usedUrl, {
+              headers: { ...baseHeaders, Range: `bytes=${nextOffset}-${chunkEnd}` },
+              signal: options.signal,
+            });
+            const range = parseContentRange(res.headers.get("content-range"));
+            if (
+              res.status === 206 &&
+              range?.start === nextOffset &&
+              range.end === chunkEnd &&
+              range.total === total &&
+              res.headers.get("content-type") === firstRes.headers.get("content-type")
+            ) {
+              chunkRes = res;
+              break;
             }
+            await res.body?.cancel().catch(() => {});
+            chunkErr = new Error(`HTTP ${res.status}`);
+          } catch (err) {
+            chunkErr = err;
+            if (options.signal?.aborted) throw err;
           }
-
-          if (!chunkRes?.body) {
-            throw chunkErr ?? new Error("Failed to fetch YTMusic range chunk");
-          }
-          await pumpBody(chunkRes.body);
-          nextOffset = chunkEnd + 1;
         }
 
-        controller.close();
-      } catch (err) {
-        await firstBody.cancel().catch(() => {});
-        controller.error(err);
+        if (!chunkRes?.body) {
+          throw chunkErr ?? new Error("Failed to fetch YTMusic range chunk");
+        }
+        yield* Readable.fromWeb(chunkRes.body as never);
+        nextOffset = chunkEnd + 1;
       }
-    },
-    async cancel() {
-      await firstBody.cancel().catch(() => {});
-    },
-  });
-
-  return new Response(stream, { status: 200, headers: responseHeaders });
+    })(),
+    { objectMode: false, signal: options.signal },
+  );
+  stream.on("close", () => void firstBody.cancel().catch(() => {}));
+  const body = Readable.toWeb(stream, {
+    strategy: { highWaterMark: 64 * 1024, size: (chunk: Uint8Array) => chunk.byteLength },
+  }) as ReadableStream<Uint8Array>;
+  return new Response(body, { status: 200, headers: responseHeaders });
 };
 
 /**
@@ -379,6 +391,7 @@ const ensureRelayServer = async (): Promise<number> => {
 
   relayStartPromise = new Promise<number>((resolve, reject) => {
     const server = http.createServer(async (req, res) => {
+      let release: (() => void) | undefined;
       try {
         const parsed = new URL(req.url ?? "/", "http://127.0.0.1");
         if (parsed.searchParams.get("token") !== secretToken) {
@@ -394,6 +407,8 @@ const ensureRelayServer = async (): Promise<number> => {
 
         const controller = new AbortController();
         res.on("close", () => controller.abort());
+        if (entry.videoId)
+          release = await acquireYTMusicTransfer(entry.videoId, controller.signal, "playback");
 
         const upstreamHeaders: Record<string, string> = {
           ...buildYTMusicPlaybackHeaders(entry.clientId),
@@ -420,14 +435,12 @@ const ensureRelayServer = async (): Promise<number> => {
           return;
         }
 
-        const nodeStream = Readable.fromWeb(upstream.body as never);
-        nodeStream.on("error", () => {
-          if (!res.destroyed) res.destroy();
-        });
-        nodeStream.pipe(res);
+        await pipeline(Readable.fromWeb(upstream.body as never), res);
       } catch {
-        if (!res.headersSent) res.writeHead(502);
+        if (!res.headersSent && !res.destroyed) res.writeHead(502);
         res.end();
+      } finally {
+        release?.();
       }
     });
 
@@ -454,11 +467,13 @@ const ensureRelayServer = async (): Promise<number> => {
  * 为 YouTube Music 音频直链分配本机回环中转 URL，消除原生引擎全局代理竞态
  * @param primaryUrl - 主音频直链
  * @param fallbacks - 可选备选直链
+ * @param videoId - 主进程当前曲目身份
  * @returns 本机回环 URL
  */
 export const createYTMusicStreamRelayUrl = async (
   primaryUrl: string,
   fallbacks: readonly string[] = [],
+  videoId?: string,
 ): Promise<string> => {
   const cached = streamMetaCache.get(primaryUrl);
   const urls = Array.from(
@@ -475,7 +490,11 @@ export const createYTMusicStreamRelayUrl = async (
     const oldest = registeredStreams.keys().next().value;
     if (oldest !== undefined) registeredStreams.delete(oldest);
   }
-  registeredStreams.set(id, { urls, clientId: cached?.clientId });
+  registeredStreams.set(id, {
+    urls,
+    clientId: cached?.clientId,
+    videoId: videoId ?? cached?.videoId,
+  });
   return `http://127.0.0.1:${port}/stream/${id}?token=${secretToken}`;
 };
 

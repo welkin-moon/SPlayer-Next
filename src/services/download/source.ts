@@ -6,7 +6,6 @@ import { resolveByPlugin } from "@/services/audioSource";
 import { resolveNeteaseDownloadUrl } from "@/apis/song/netease";
 import { resolveQQMusicUrl } from "@/apis/song/qqmusic";
 import { resolveKugouUrl } from "@/apis/song/kugou";
-import { resolveYTMusicUrl } from "@/apis/song/ytmusic";
 
 /** 下载源解析结果 */
 export interface DownloadSource {
@@ -28,7 +27,6 @@ export const resolveDownloadSource = async (
   track: Track,
   level: QualityLevel,
   usePlaybackForDownload: boolean,
-  preferTaggableContainer = false,
 ): Promise<DownloadSource | null> => {
   // 流媒体
   if (track.source === "streaming") {
@@ -55,14 +53,6 @@ export const resolveDownloadSource = async (
   if (track.source === "kugou") {
     const resolved = await resolveKugouUrl(track, level);
     if (resolved.available) return { url: resolved.url };
-  }
-  if (track.source === "ytmusic") {
-    const resolved = await resolveYTMusicUrl(track, level, {
-      preferContainer: preferTaggableContainer ? "m4a" : "auto",
-    });
-    if (resolved.available) {
-      return { url: resolved.url, format: resolved.format, size: resolved.size };
-    }
   }
   // 其他播放源走插件
   if (isPlatform(track.source)) {

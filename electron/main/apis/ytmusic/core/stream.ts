@@ -65,6 +65,9 @@ const parseAudioMime = (mimeType: string): { codec: string; ext: string; isOpus:
  */
 const parseCandidate = (fmt: InnerTubeAdaptiveFormat): ParsedAudioFormat | null => {
   if (
+    fmt.drmFamilies?.length ||
+    fmt.drmTrackType ||
+    fmt.licenseInfos?.length ||
     !isTrustedAudioStreamUrl(fmt.url) ||
     typeof fmt.mimeType !== "string" ||
     !fmt.mimeType.toLowerCase().startsWith("audio/")

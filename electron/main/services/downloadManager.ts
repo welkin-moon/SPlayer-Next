@@ -16,9 +16,10 @@ import { broadcast } from "@main/utils/broadcast";
 import { downloadLog } from "@main/utils/logger";
 import { getEngine } from "@main/services/engine";
 import { fetchBytes } from "@main/utils/fetchBytes";
+import { acquireYTMusicTransfer } from "@main/apis/ytmusic/core/transfer";
 import { fetchYTMusicDownloadStream } from "@main/apis/ytmusic/core/streamProxy";
 import { callYTMusic } from "@main/apis/ytmusic";
-import type { YTMSongUrlResponse } from "@shared/types/platform/ytmusic";
+import type { YTMSongUrlData, YTMSongUrlResponse } from "@shared/types/platform/ytmusic";
 import { fetchStreamingDownload } from "@main/services/streaming/mediaSource";
 import { StreamingRequestError } from "@main/services/streaming/errors";
 import * as songCache from "@main/services/songCache";
@@ -29,6 +30,7 @@ import {
   extensionFromDisposition,
 } from "@main/utils/filename";
 import * as db from "@main/database/downloads";
+import { normalizeYTMusicQuality } from "@shared/utils/ytmusicTrack";
 import { buildSongCacheKey } from "@shared/utils/songCacheKey";
 import { ErrorCode } from "@shared/types/errors";
 import type { JsTagWriteRequest } from "@splayer/audio-engine";
@@ -84,6 +86,7 @@ const detectAudioExtension = async (filePath: string): Promise<string | undefine
     if (bytesRead < 4) return undefined;
     const head4 = buf.subarray(0, 4).toString("ascii");
     if (head4 === "fLaC") return ".flac";
+    if (buf.readUInt32BE(0) === 0x1a45dfa3) return ".webm";
     if (head4 === "OggS") return ".ogg";
     if (head4 === "MAC ") return ".ape";
     if (head4 === "wvpk") return ".wv";
@@ -341,6 +344,22 @@ const needsLyricResolution = (req: DownloadRequest): boolean => {
   return needsLrc || needsTtml;
 };
 
+/**
+ * 解析当前账号有权访问的 YouTube Music 播放流
+ * @param req - 正在执行的下载任务
+ * @returns 主进程解析出的原始流
+ */
+const resolveYTMusicDownload = async (req: DownloadRequest): Promise<YTMSongUrlData> => {
+  const result = await callYTMusic<YTMSongUrlResponse>("song_url", {
+    id: req.track.id,
+    level: req.qualityLevel,
+  });
+  if (result.streamLimit) throw new Error(ErrorCode.YTMUSIC_STREAM_LIMIT);
+  if (result.networkError) throw new Error(ErrorCode.NETWORK_ERROR);
+  if (result.code !== 200 || !result.data) throw new Error(ErrorCode.URL_RESOLVE_FAILED);
+  return result.data;
+};
+
 /** 缓存复用或网络下载的暂存阶段结果 */
 type StagedAudio =
   { skippedPath: string } | { ext: string; received: number; total: number; fromCache: boolean };
@@ -453,8 +472,12 @@ const runTask = async (
 ): Promise<void> => {
   const partPath = path.join(tmpDir(), `${req.taskId}.part`);
   let networkAttempted = false;
+  let release: (() => void) | undefined;
 
   try {
+    const ytmusic = req.track.source === "ytmusic";
+    if (ytmusic && !req.usePlaybackForDownload)
+      throw new Error(ErrorCode.YTMUSIC_DOWNLOAD_DISABLED);
     const downloadDir = getDownloadDir();
     const { relDir, baseName } = renderDownloadPath(
       store.get("download.folderScheme"),
@@ -482,8 +505,16 @@ const runTask = async (
       await waitForAntiConflictPacing(controller.signal);
       networkAttempted = true;
 
+      let ytmStream: YTMSongUrlData | undefined;
+      if (ytmusic) {
+        release = await acquireYTMusicTransfer(req.track.id, controller.signal);
+        ytmStream = await resolveYTMusicDownload(req);
+        req.url = ytmStream.url;
+        req.declaredFormat = ytmStream.ext;
+        req.declaredSize = ytmStream.contentLength;
+      }
       // 轮到才向渲染层即时解析
-      if (!req.url) {
+      if (!req.url || (ytmusic && needsLyricResolution(req))) {
         const payload: DownloadResolvePayload = {
           taskId: req.taskId,
           track: req.track,
@@ -492,10 +523,18 @@ const runTask = async (
           coverUrl: req.coverUrl,
           usePlaybackForDownload: req.usePlaybackForDownload,
           lyricFileFormat: req.lyricFileFormat,
+          skipAudioSource: ytmusic || undefined,
         };
         const resolution = waitForResolution(req.taskId, controller.signal);
         broadcast("download:resolve", payload);
-        Object.assign(req, await resolution);
+        if (ytmusic) {
+          const tags = await resolution.catch(() => null);
+          controller.signal.throwIfAborted();
+          req.lyricText ||= tags?.lyricText;
+          req.ttmlText ||= tags?.ttmlText;
+        } else {
+          Object.assign(req, await resolution);
+        }
       }
       const streamingDownload = req.track.source === "streaming";
       if (streamingDownload && (!req.track.serverId || !req.track.originalId))
@@ -521,20 +560,17 @@ const runTask = async (
           : req.track.source === "ytmusic"
             ? await fetchYTMusicDownloadStream(audioUrl, {
                 signal: controller.signal,
-                refreshUrl: async (meta) => {
-                  const preferContainer =
-                    meta?.preferContainer ??
-                    (req.tagOptions.embedMeta ||
-                    req.tagOptions.embedCover ||
-                    req.tagOptions.embedLyric
-                      ? "m4a"
-                      : "auto");
-                  const res = await callYTMusic<YTMSongUrlResponse>("song_url", {
-                    id: meta?.videoId ?? req.track.id,
-                    level: meta?.level ?? req.qualityLevel,
-                    preferContainer,
-                  });
-                  return res.code === 200 ? (res.data?.url ?? null) : null;
+                refreshUrl: async () => {
+                  const fresh = await resolveYTMusicDownload(req);
+                  if (
+                    !ytmStream ||
+                    fresh.codec !== ytmStream.codec ||
+                    fresh.ext !== ytmStream.ext ||
+                    fresh.bitrate < ytmStream.bitrate
+                  )
+                    return null;
+                  req.declaredSize = fresh.contentLength;
+                  return fresh.url;
                 },
               })
             : await fetch(audioUrl, { signal: controller.signal });
@@ -567,11 +603,18 @@ const runTask = async (
             total,
             controller.signal,
           );
-          if (received === 0) throw new Error("empty body");
+          if (received === 0 || (ytmusic && total > 0 && received !== total)) {
+            throw new Error("incomplete audio body");
+          }
           if (!(await looksLikeAudio(partPath))) throw new Error("not audio");
+          if (ytmusic && ext !== (await detectAudioExtension(partPath))) {
+            throw new Error("unexpected YouTube Music audio container");
+          }
           staged = { ext, received, total: total || received, fromCache: false };
         }
       }
+      release?.();
+      release = undefined;
     }
 
     if ("skippedPath" in staged) {
@@ -605,15 +648,22 @@ const runTask = async (
       task.status = "canceled";
     } else {
       task.status = "failed";
+      const code = err instanceof Error ? err.message : undefined;
       task.errorCode =
-        err instanceof StreamingRequestError && (err.status === 403 || err.code === 50)
-          ? ErrorCode.PERMISSION_DENIED
-          : ErrorCode.UNKNOWN;
+        code === ErrorCode.YTMUSIC_STREAM_LIMIT ||
+        code === ErrorCode.YTMUSIC_DOWNLOAD_DISABLED ||
+        code === ErrorCode.URL_RESOLVE_FAILED ||
+        code === ErrorCode.NETWORK_ERROR
+          ? code
+          : err instanceof StreamingRequestError && (err.status === 403 || err.code === 50)
+            ? ErrorCode.PERMISSION_DENIED
+            : ErrorCode.UNKNOWN;
       downloadLog.error(`失败 ${req.track.title}:`, err);
     }
     task.finishedAt = Date.now();
     broadcastState(task);
   } finally {
+    release?.();
     if (networkAttempted) lastNetworkFinishedAt = Date.now();
   }
 };
@@ -637,11 +687,20 @@ const pump = async (): Promise<void> => {
   }
 };
 
-/** 入队下载（start / retry 共用，按 taskId 覆盖任务行） */
+/**
+ * 按曲目实际可用档位入队，重试时覆盖同一任务记录
+ * @param request - 下载请求
+ * @param completedByQuality - 批量入队时复用的完成记录
+ * @returns 是否入队或重复原因
+ */
 const enqueueOne = (
-  req: DownloadRequest,
+  request: DownloadRequest,
   completedByQuality?: Map<string, DownloadTask[]>,
 ): EnqueueResult => {
+  const req =
+    request.track.source === "ytmusic"
+      ? { ...request, qualityLevel: normalizeYTMusicQuality(request.qualityLevel) }
+      : request;
   if (tasks.has(req.taskId)) return { ok: false, reason: "queued" };
   const dedupeKey = dedupeKeyOf(req);
   for (const pending of tasks.values()) {

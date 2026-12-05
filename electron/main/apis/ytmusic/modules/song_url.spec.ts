@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requestInnerTube: vi.fn(),
+  getSessionCookies: vi.fn(() => ({})),
 }));
 
 vi.mock("../core/request", () => ({
@@ -14,7 +15,7 @@ vi.mock("@main/utils/logger", () => ({
   coreLog: { debug: vi.fn(), warn: vi.fn() },
 }));
 vi.mock("@main/database/sessions", () => ({
-  getSessionCookies: () => ({}),
+  getSessionCookies: mocks.getSessionCookies,
   saveSessionCookies: vi.fn(),
   clearSessionCookies: vi.fn(),
 }));
@@ -24,6 +25,7 @@ import { song_url } from "./song_url";
 describe("ytmusic song_url client fallback", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.getSessionCookies.mockReturnValue({});
   });
 
   it("falls back from ANDROID_VR to IOS and returns expiresAt + fallbacks", async () => {
@@ -76,6 +78,25 @@ describe("ytmusic song_url client fallback", () => {
       },
     });
     expect(typeof res.data?.expiresAt).toBe("number");
+  });
+
+  it("stops at an explicit account limit for signed-in playback", async () => {
+    mocks.getSessionCookies.mockReturnValue({ test: "fixture" });
+    mocks.requestInnerTube.mockResolvedValue({
+      playabilityStatus: {
+        status: "UNPLAYABLE",
+        messages: ["Playback paused because this account is being used in another location"],
+      },
+    });
+    const res = await song_url({ id: "exampleTest" });
+    expect(res).toEqual({ code: 409, streamLimit: true });
+    expect(mocks.requestInnerTube).toHaveBeenCalledOnce();
+    expect(mocks.requestInnerTube.mock.calls[0][2]).toMatchObject({ clientId: "WEB_REMIX" });
+  });
+
+  it("does not confuse a generic 403 with the account limit", async () => {
+    mocks.requestInnerTube.mockRejectedValue(new Error("HTTP 403"));
+    expect(await song_url({ id: "forbiddenId" })).toMatchObject({ code: 503, networkError: true });
   });
 
   it("returns 404 when all clients report business unavailability", async () => {
