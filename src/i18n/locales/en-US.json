@@ -642,6 +642,12 @@
   "quality": {
     "outputInfo": "Output Information",
     "outputSection": "Output Information",
+    "sourceSection": "Current Audio Source",
+    "sourceProvider": "Source",
+    "sourceBitRate": "Source Bit Rate",
+    "sourceLocal": "Local File",
+    "sourceStreaming": "Streaming Server",
+    "sourcePlugin": "Plugin Source",
     "outputMode": "Output Mode",
     "dspSection": "Audio Processing",
     "details": "Audio Details",

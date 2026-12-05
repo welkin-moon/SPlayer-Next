@@ -44,8 +44,33 @@ watch(
   { immediate: true },
 );
 
-/** 音频元数据规格 */
-const quality = computed(() => media.detail?.quality ?? media.track?.quality);
+/** 只有已经加载并正在播放/暂停的音轨才可视为当前真实音源；防止切歌时显示上首参数。 */
+const hasLoadedSource = computed(() => status.state === "playing" || status.state === "paused");
+const quality = computed(() =>
+  hasLoadedSource.value ? (media.track?.quality ?? media.detail?.quality) : undefined,
+);
+
+/** 当前音源所属平台 */
+const sourceProviderText = computed(() => {
+  switch (media.track?.source) {
+    case "ytmusic":
+      return "YouTube Music";
+    case "netease":
+      return "网易云音乐";
+    case "qqmusic":
+      return "QQ Music";
+    case "kugou":
+      return "酷狗音乐";
+    case "local":
+      return t("quality.sourceLocal");
+    case "streaming":
+      return t("quality.sourceStreaming");
+    case "plugin":
+      return t("quality.sourcePlugin");
+    default:
+      return "--";
+  }
+});
 
 /** 编码格式 */
 const codecText = computed(() => quality.value?.codec?.toUpperCase() || "--");
@@ -55,10 +80,11 @@ const qualityTierText = computed(() =>
   quality.value ? t(`settings.songLevel.${getQualityLevel(quality.value)}`) : "--",
 );
 
-/** 文件大小文案（未知时为空） */
+/** 当前实际加载音源的精确文件大小（未得到可靠响应时明确显示未知）。 */
 const fileSizeText = computed(() => {
+  if (!hasLoadedSource.value) return "--";
   const bytes = getTrackFileSize(media.track);
-  return bytes ? formatFileSize(bytes) : "";
+  return bytes ? formatFileSize(bytes) : "--";
 });
 
 /** 核心参数小卡片数据 */
@@ -77,7 +103,7 @@ const coreCards = computed(() => {
   return [
     { label: t("quality.sampleRate"), value: formatSampleRate(outputSampleRate) },
     { label: t("quality.bitDepth"), value: formatBitDepth(outputBitDepth) },
-    { label: t("quality.bitRate"), value: formatBitRate(currentQuality?.bitRate) },
+    { label: t("quality.sourceBitRate"), value: formatBitRate(currentQuality?.bitRate) },
     { label: t("quality.channels"), value: formatChannels(outputChannels, t) },
   ];
 });
@@ -180,18 +206,36 @@ interface InfoSection {
   items: InfoItem[];
 }
 
-/** 分类参数列表 */
+/** 分类参数列表：原始音源与硬件输出严格分开展示。 */
 const sections = computed<InfoSection[]>(() => {
-  const hasFileSize = Boolean(fileSizeText.value);
-  const outputItems: InfoItem[] = [
-    { label: t("quality.tier"), value: qualityTierText.value, colSpan: hasFileSize },
+  const currentQuality = quality.value;
+  const currentStream = hasLoadedSource.value ? streamInfo.value : null;
+  const sourceItems: InfoItem[] = [
+    { label: t("quality.sourceProvider"), value: sourceProviderText.value, colSpan: true },
+    { label: t("quality.tier"), value: qualityTierText.value },
     { label: t("quality.codec"), value: codecText.value },
-    ...(hasFileSize ? [{ label: t("quality.fileSize"), value: fileSizeText.value }] : []),
+    {
+      label: t("quality.sampleRate"),
+      value: formatSampleRate(currentStream?.sourceSampleRate || currentQuality?.sampleRate),
+    },
+    {
+      label: t("quality.bitDepth"),
+      value: formatBitDepth(currentStream?.sourceBits || currentQuality?.bitsPerSample),
+    },
+    { label: t("quality.bitRate"), value: formatBitRate(currentQuality?.bitRate) },
+    { label: t("quality.channels"), value: formatChannels(currentQuality?.channels, t) },
+    { label: t("quality.fileSize"), value: fileSizeText.value },
+  ];
+  const outputItems: InfoItem[] = [
     { label: t("quality.outputMode"), value: outputModeText.value },
     { label: t("quality.resampling"), value: resamplingStatusText.value },
     { label: t("settings.outputDevice.label"), value: currentDeviceName.value, colSpan: true },
   ];
   return [
+    {
+      title: t("quality.sourceSection"),
+      items: sourceItems,
+    },
     {
       title: t("quality.outputSection"),
       items: outputItems,
