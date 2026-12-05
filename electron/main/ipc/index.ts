@@ -1,3 +1,4 @@
+import { registerLanIpc } from "./lan";
 import { registerSystemIpc } from "./system";
 import { registerPlayerIpc } from "./player";
 import { registerConfigIpc } from "./config";
@@ -32,6 +33,7 @@ import { registerAutoMixIpc } from "./automix";
  */
 export const registerIpcHandlers = (onStartupComplete: () => void): void => {
   registerSystemIpc();
+  registerLanIpc();
   registerPlayerIpc();
   registerAutoMixIpc();
   registerConfigIpc();

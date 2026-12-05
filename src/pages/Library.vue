@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineOptions({ name: "Library" });
 
+import { isLanClient } from "@/lan/client";
 import type { PlaybackContext } from "@shared/types/player";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import { useLibraryStore } from "@/stores/library";
@@ -12,6 +13,7 @@ import IconLucideListChecks from "~icons/lucide/list-checks";
 import * as player from "@/core/player";
 
 const { t } = useI18n();
+const lan = isLanClient();
 const libraryStore = useLibraryStore();
 const { tracks, scanDirs, scanning, scanProgress, initialized } = storeToRefs(libraryStore);
 
@@ -161,6 +163,7 @@ onUnmounted(() => {
             {{ t("common.playAll") }}
           </SButton>
           <SButton
+            v-if="!lan"
             variant="secondary"
             circle
             :disabled="scanning || scanDirs.length === 0"
@@ -170,7 +173,7 @@ onUnmounted(() => {
               <IconLucideRefreshCw :class="{ 'animate-spin': scanning }" />
             </template>
           </SButton>
-          <SDropdownMenu :items="moreMenuItems" align="start" @select="handleMoreMenu">
+          <SDropdownMenu v-if="!lan" :items="moreMenuItems" align="start" @select="handleMoreMenu">
             <template #trigger>
               <SButton variant="secondary" circle>
                 <template #icon>
@@ -203,7 +206,7 @@ onUnmounted(() => {
         :playback-context="playbackContext"
         sort-key="library"
         enable-sort
-        show-size
+        :show-size="!lan"
       />
     </div>
     <!-- 空状态：无目录或无歌曲 -->
@@ -212,7 +215,7 @@ onUnmounted(() => {
         <IconLucideMusic class="size-12 mx-auto mb-3 opacity-30" />
         <div class="text-sm mb-1">{{ t("library.empty") }}</div>
         <div class="text-xs mb-4 opacity-70">{{ t("library.emptyHint") }}</div>
-        <SButton type="primary" variant="secondary" @click="handleQuickAddFolder">
+        <SButton v-if="!lan" type="primary" variant="secondary" @click="handleQuickAddFolder">
           <template #icon><IconLucideFolderPlus /></template>
           {{ t("library.addFolder") }}
         </SButton>

@@ -1,3 +1,4 @@
+import { isLanClient } from "@/lan/client";
 import localforage from "localforage";
 import type { Album, Artist, Playlist, Track } from "@shared/types/player";
 import type { UserProfile, UserSubcount } from "@/types/user";
@@ -745,7 +746,7 @@ export const useUserStore = defineStore(
           if (previousUserId && previousUserId !== latest.userId) clearContent();
           if (reloadContent || previousUserId !== latest.userId) syncContent(latest.userId);
           const lastRefresh = Math.max(lastRefreshAt.value, lastRefreshAttemptAt);
-          if (Date.now() - lastRefresh > REFRESH_INTERVAL_MS) void refresh();
+          if (!isLanClient() && Date.now() - lastRefresh > REFRESH_INTERVAL_MS) void refresh();
           return true;
         }
         await invalidateSession();

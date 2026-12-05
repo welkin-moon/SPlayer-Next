@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { isLanClient } from "@/lan/client";
+
+const lan = isLanClient();
 import type { PlaybackContext, TrackSource } from "@shared/types/player";
 import type { Collection, CollectionType } from "@/types/collection";
 import type { SongListSortKey } from "@/types/list";
@@ -368,7 +371,7 @@ onBeforeUnmount(() => {
                 {{ t("common.playAll") }}
               </SButton>
               <SButton
-                v-if="subscribe.available.value"
+                v-if="!lan && subscribe.available.value"
                 variant="secondary"
                 round
                 :disabled="subscribe.busy.value"
@@ -387,7 +390,7 @@ onBeforeUnmount(() => {
                 }}
               </SButton>
               <SDropdownMenu
-                v-if="collection && moreMenuItems.length > 0"
+                v-if="!lan && collection && moreMenuItems.length > 0"
                 :items="moreMenuItems"
                 align="start"
                 @select="handleMoreMenu"

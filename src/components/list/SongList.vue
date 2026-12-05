@@ -18,6 +18,7 @@ import { isLosslessQuality, getQualityLabel } from "@/utils/quality";
 import { getTrackSourceLabel, getTrackUniqueKey } from "@/utils/trackIdentity";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
+import { isLanClient } from "@/lan/client";
 import * as player from "@/core/player";
 
 const props = withDefaults(
@@ -75,6 +76,7 @@ const props = withDefaults(
 );
 
 const { t } = useI18n();
+const lan = isLanClient();
 const route = useRoute();
 const media = useMediaStore();
 const status = useStatusStore();
@@ -816,9 +818,15 @@ defineExpose({
             <div
               data-song-item
               :class="trackRowClass(item)"
-              @click="batch.active.value ? batch.toggle(item.id) : undefined"
-              @dblclick="onTrackDblClick(item, index)"
-              @contextmenu="contextTrack = item"
+              @click="
+                batch.active.value
+                  ? batch.toggle(item.id)
+                  : lan
+                    ? onPlayClick(item, index)
+                    : undefined
+              "
+              @dblclick="!lan && onTrackDblClick(item, index)"
+              @contextmenu="!lan && (contextTrack = item)"
             >
               <!-- 序号 / 多选 -->
               <div
@@ -999,7 +1007,7 @@ defineExpose({
               </div>
               <!-- 收藏 -->
               <div
-                v-if="!batch.active.value && item.source !== 'plugin'"
+                v-if="!lan && !batch.active.value && item.source !== 'plugin'"
                 class="w-12 shrink-0 flex items-center justify-center"
                 @click.stop
               >

@@ -900,6 +900,15 @@ const api = {
     love: (artist: string, track: string, loved: boolean) =>
       ipcRenderer.invoke("lastfm:love", artist, track, loved),
   },
+  lan: {
+    /** 返回桌面 IndexedDB 中的本地红心列表 */
+    respondFavorites: (requestId: string, ids: string[]) =>
+      ipcRenderer.send("lan:favorites:" + requestId, ids),
+    listInterfaces: () => ipcRenderer.invoke("lan:listInterfaces"),
+    status: () => ipcRenderer.invoke("lan:status"),
+    start: (address: string, port?: number) => ipcRenderer.invoke("lan:start", address, port),
+    stop: () => ipcRenderer.invoke("lan:stop"),
+  },
   externalApi: {
     // 重启外部 API 服务
     restart: () => ipcRenderer.invoke("externalApi:restart"),

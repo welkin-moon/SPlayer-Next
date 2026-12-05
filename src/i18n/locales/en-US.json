@@ -851,6 +851,7 @@
       "musicSpectrum": "Music Spectrum",
       "discord": "Discord RPC",
       "lastfm": "Last.fm",
+      "lanWeb": "LAN Web Player",
       "externalApi": "External API",
       "mcp": "MCP",
       "aiModel": "AI Models",
@@ -2665,5 +2666,16 @@
       "discNumber": "Disc No.",
       "lyrics": "Embedded Lyrics"
     }
+  },
+  "lanWeb": {
+    "description": "Pair your phone on the same trusted Wi-Fi to play music on this computer over HTTP control",
+    "qr": "QR code for phone pairing",
+    "expires": "Pairing code expires at {time}. Restart the service to issue a new code and revoke sessions",
+    "interface": "Network interface",
+    "noInterface": "No private IPv4 interface found",
+    "port": "Port",
+    "startError": "Could not start the LAN service. Check the network interface and port",
+    "start": "Start LAN web player",
+    "stop": "Stop LAN web player"
   }
 }

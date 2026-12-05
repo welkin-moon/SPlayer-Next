@@ -3,6 +3,7 @@ import { shutdown as shutdownMedia } from "@main/services/media";
 import { closeDatabase } from "@main/database";
 import { pluginRegistry } from "@main/plugins/registry";
 import { dispose as disposePlaybackBridge } from "@main/plugins/playbackBridge";
+import { stopLan } from "@main/services/lan";
 import { stopServer } from "@main/server";
 import { stopMcpServer } from "@main/services/mcp/http";
 import { stopStreamingPlayback } from "@main/services/streaming/playback";
@@ -12,6 +13,7 @@ import { isAppQuitting } from "@main/utils/lifecycle";
 
 const cleanupTasks: Array<[string, () => void | Promise<void>]> = [
   ["外部 API", stopServer],
+  ["局域网网页", stopLan],
   ["MCP", stopMcpServer],
   ["插件", () => pluginRegistry.shutdown()],
   ["播放事件桥", disposePlaybackBridge],

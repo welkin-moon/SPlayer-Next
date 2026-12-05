@@ -2,6 +2,7 @@ import { useUserStore } from "@/stores/user";
 import { useHeartMode } from "@/composables/useHeartMode";
 import { useFmMode } from "@/composables/useFmMode";
 import { toast } from "@/composables/useToast";
+import { isLanClient } from "@/lan/client";
 import * as player from "@/core/player";
 import IconDices from "~icons/lucide/dices";
 import IconCalendarDays from "~icons/lucide/calendar-days";
@@ -74,5 +75,9 @@ export const useQuickActions = () => {
     },
   ]);
 
-  return { quickActions };
+  return {
+    quickActions: computed(() =>
+      isLanClient() ? quickActions.value.slice(0, 2) : quickActions.value,
+    ),
+  };
 };

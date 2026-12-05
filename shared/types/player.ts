@@ -271,6 +271,12 @@ export type PlayerEvent =
   | { type: "pause" }
   | { type: "next" }
   | { type: "prev" }
+  | { type: "lanLocalFavorites"; data: { requestId: string } }
+  | { type: "lanPlayList"; data: { tracks: Track[]; startIndex?: number } }
+  | {
+      type: "lanQueueIndex";
+      data: { op: "play-index" | "remove-index"; index: number; id: string };
+    }
   | { type: "playTrack"; data: { track: Track } }
   | {
       type: "playTracks";

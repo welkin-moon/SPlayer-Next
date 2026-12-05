@@ -851,6 +851,7 @@
       "musicSpectrum": "音乐频谱",
       "discord": "Discord RPC",
       "lastfm": "Last.fm",
+      "lanWeb": "局域网网页",
       "externalApi": "外部 API",
       "mcp": "MCP",
       "aiModel": "AI 模型",
@@ -2665,5 +2666,16 @@
       "discNumber": "碟号",
       "lyrics": "内嵌歌词"
     }
+  },
+  "lanWeb": {
+    "description": "在可信的同一 Wi-Fi 上配对手机，音乐在电脑播放。连接使用 HTTP",
+    "qr": "手机配对二维码",
+    "expires": "配对码有效至 {time}，重启服务可生成新码并撤销现有会话",
+    "interface": "监听网卡",
+    "noInterface": "未找到私有 IPv4 网卡",
+    "port": "端口",
+    "startError": "无法启动局域网服务，请检查网卡和端口",
+    "start": "开启局域网网页",
+    "stop": "关闭局域网网页"
   }
 }

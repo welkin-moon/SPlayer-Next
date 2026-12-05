@@ -2,6 +2,7 @@ import type { SettingCategory } from "@/types/settings-schema";
 import { useSettingsStore } from "@/stores/settings";
 import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
+import LanPanel from "@/components/settings/custom/LanPanel.vue";
 import ExternalApiStatusCard from "@/components/settings/custom/ExternalApiStatusCard.vue";
 import LastfmPanel from "@/components/settings/custom/LastfmPanel.vue";
 import IconLucideGlobe from "~icons/lucide/globe";
@@ -194,6 +195,18 @@ const servicesCategory: SettingCategory = {
               defaultValue: true,
             },
           ],
+        },
+      ],
+    },
+    {
+      id: "lanWeb",
+      items: [
+        {
+          key: "lanWebPanel",
+          type: "custom",
+          component: LanPanel,
+          fullWidth: true,
+          searchable: false,
         },
       ],
     },

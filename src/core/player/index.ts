@@ -11,6 +11,7 @@ import { AUTOMIX_LOOKAHEAD_MS, TRANSITION_LOOKAHEAD_MS } from "@shared/constants
 import type { TagEditRequest, TagWriteOutcome } from "@shared/types/tagEditor";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import { handleEvent } from "./events";
+import { isLanClient, lanCommand, lanTrackRef } from "@/lan/client";
 import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
@@ -606,6 +607,10 @@ export const restartCurrentTrack = async (): Promise<void> => {
 
 /** 切换播放/暂停 */
 export const togglePlay = (): void => {
+  if (isLanClient()) {
+    void lanCommand(useStatusStore().isPlaying ? "pause" : "play");
+    return;
+  }
   const status = useStatusStore();
   if (isRestoringLastTrack) {
     pendingPlayAfterRestore = !pendingPlayAfterRestore;
@@ -685,6 +690,7 @@ export const isSeeking = (): boolean => seekTarget !== null;
  * @param restartRound - 是否为单曲循环开启新的统计轮次
  */
 export const seek = async (posMs: number, restartRound = false): Promise<void> => {
+  if (isLanClient()) return lanCommand("seek", { positionMs: posMs });
   const status = useStatusStore();
   // 歌曲加载中 seek 无意义：引擎此刻没有可 seek 的解码线程，
   // 且 seekTarget 残留会让加载完成后的 position 推送被持续丢弃
@@ -761,6 +767,7 @@ export const applySavedVolumeForActiveDevice = async (): Promise<void> => {
  * @param vol - 音量值（0.0 ~ 1.0）
  */
 export const setVolume = async (vol: number): Promise<void> => {
+  if (isLanClient()) return lanCommand("volume", { volume: vol });
   const result = await window.api.player.setVolume(vol);
   if (result.success) {
     useStatusStore().volume = vol;
@@ -845,6 +852,9 @@ export const playFrom = async (
   { startIndex, context }: PlayFromOptions = {},
 ): Promise<void> => {
   if (items.length === 0) return;
+  if (isLanClient()) {
+    return lanCommand("play-list", { tracks: items.map(lanTrackRef), startIndex });
+  }
   const status = useStatusStore();
   const media = useMediaStore();
   // 退出特殊模式
@@ -1293,6 +1303,13 @@ export const insertToQueue = (
   afterIndex?: number,
   context?: PlaybackContext,
 ): number => {
+  if (isLanClient()) {
+    void lanCommand("enqueue", {
+      tracks: [lanTrackRef(item)],
+      position: afterIndex === undefined ? "next" : "end",
+    });
+    return -1;
+  }
   const status = useStatusStore();
   const len = queue.queue.value.length;
   const raw = afterIndex ?? status.playIndex + 1;
@@ -1326,6 +1343,10 @@ export const insertManyToQueue = (
   context?: PlaybackContext,
 ): number => {
   if (items.length === 0) return 0;
+  if (isLanClient()) {
+    void lanCommand("enqueue", { tracks: items.map(lanTrackRef), position });
+    return items.length;
+  }
   const status = useStatusStore();
   const seen = new Set(queue.queue.value.map((track) => track.id));
   const fresh: Track[] = [];
@@ -1345,6 +1366,7 @@ export const insertManyToQueue = (
  * 如果是当前正在播放的歌曲则继续播放，不重新加载
  */
 export const playNow = async (item: Track, context?: PlaybackContext): Promise<void> => {
+  if (isLanClient()) return lanCommand("play-track", { tracks: [lanTrackRef(item)] });
   const status = useStatusStore();
   const media = useMediaStore();
   // 同一首歌且已成功加载

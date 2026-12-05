@@ -1,3 +1,4 @@
+import type { LanInterface, LanStatus } from "@shared/types/lan";
 import { ElectronAPI } from "@electron-toolkit/preload";
 import { MotionCoverSource, PlayerApi, Track, TrackSource } from "@shared/types/player";
 import {
@@ -39,6 +40,13 @@ declare global {
   interface Window {
     electron: ElectronAPI;
     api: {
+      lan: {
+        respondFavorites: (requestId: string, ids: string[]) => void;
+        listInterfaces: () => Promise<LanInterface[]>;
+        status: () => Promise<LanStatus | null>;
+        start: (address: string, port?: number) => Promise<LanStatus>;
+        stop: () => Promise<void>;
+      };
       config: ConfigApi;
       player: PlayerApi;
       automix: AutoMixApi;

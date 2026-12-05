@@ -1,3 +1,4 @@
+import { isLanClient, lanRequest } from "@/lan/client";
 import localforage from "localforage";
 import type { Track, Artist } from "@shared/types/player";
 import type { AlbumSummary, ArtistSummary, ScanProgress } from "@shared/types/library";
@@ -105,6 +106,17 @@ export const useLibraryStore = defineStore("library", () => {
 
   /** 加载曲目和目录列表 */
   const load = async (): Promise<void> => {
+    if (isLanClient()) {
+      const [result, liked] = await Promise.all([
+        window.api.library.getTracks(),
+        lanRequest<string[]>("catalog/liked"),
+      ]);
+      likedOrderedIds.value = liked;
+      likedIdSet.value = new Set(liked);
+      if (result.success && result.data) tracks.value = result.data;
+      initialized.value = true;
+      return;
+    }
     // 先从 IndexedDB 读缓存，立即渲染
     const [cached, likedCached] = await Promise.all([
       trackDb.getItem<Track[]>("tracks").catch(() => null),

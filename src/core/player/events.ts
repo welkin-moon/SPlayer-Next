@@ -3,6 +3,7 @@ import type { RendererPlaybackSettings } from "@shared/types/music";
 import type { PlayerEvent } from "@shared/types/player";
 import i18n from "@/i18n";
 import { toast } from "@/composables/useToast";
+import { useLibraryStore } from "@/stores/library";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
@@ -26,6 +27,8 @@ import {
   pause,
   play,
   playFrom,
+  playAtIndex,
+  removeFromQueue,
   playNow,
   prevTrack,
   recoverFromSourceFailure,
@@ -188,6 +191,22 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
         currentIndex: status.currentIndex,
         offset,
       });
+      break;
+    }
+    case "lanLocalFavorites": {
+      const library = useLibraryStore();
+      if (!library.initialized) await library.load();
+      window.api.lan.respondFavorites(event.data.requestId, [...library.likedOrderedIds]);
+      break;
+    }
+    case "lanPlayList":
+      await playFrom(event.data.tracks, { startIndex: event.data.startIndex });
+      break;
+    case "lanQueueIndex": {
+      const { op, index, id } = event.data;
+      if (queueEntries.value[index]?.track.id !== id) break;
+      if (op === "play-index") await playAtIndex(index);
+      else await removeFromQueue(index);
       break;
     }
     case "playTrack":

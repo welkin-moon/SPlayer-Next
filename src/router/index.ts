@@ -1,3 +1,4 @@
+import { isLanClient } from "@/lan/client";
 import { createRouter, createWebHashHistory } from "vue-router";
 
 const router = createRouter({
@@ -15,8 +16,18 @@ const router = createRouter({
     },
     {
       path: "/",
-      component: () => import("@/layouts/MainLayout.vue"),
+      component: () =>
+        isLanClient() ? import("@/lan/LanLayout.vue") : import("@/layouts/MainLayout.vue"),
       children: [
+        ...(isLanClient()
+          ? [
+              {
+                path: "playlists",
+                name: "lan-playlists",
+                component: () => import("@/lan/LanPlaylists.vue"),
+              },
+            ]
+          : []),
         {
           path: "",
           name: "home",

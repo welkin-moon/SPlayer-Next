@@ -1,3 +1,4 @@
+import { isLanClient } from "@/lan/client";
 import localforage from "localforage";
 import type { Track } from "@shared/types/player";
 import type { LegacyPlaylistRecord, PlaylistSummary } from "@shared/types/playlist";
@@ -31,7 +32,7 @@ export const usePlaylistStore = defineStore("playlist", () => {
 
   /** 加载全部类型的歌单列表 */
   const load = async (): Promise<void> => {
-    await migrateLegacy();
+    if (!isLanClient()) await migrateLegacy();
     playlists.value = await window.api.playlist.list();
     initialized.value = true;
   };
