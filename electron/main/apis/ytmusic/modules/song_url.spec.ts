@@ -111,6 +111,70 @@ describe("ytmusic song_url client fallback", () => {
     expect(mocks.requestInnerTube.mock.calls[1][2]).not.toHaveProperty("cookies");
   });
 
+  it("resolves signed-in WEB_REMIX cipher-only audio through a directly playable public client", async () => {
+    mocks.getSessionCookies.mockReturnValue({ SAPISID: "test-only" });
+    mocks.requestInnerTube
+      .mockResolvedValueOnce({
+        playabilityStatus: { status: "OK" },
+        streamingData: {
+          adaptiveFormats: [
+            {
+              itag: 140,
+              signatureCipher: "s=test-signed-cipher&url=https%3A%2F%2Frr-test.googlevideo.com",
+              mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+            },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        playabilityStatus: { status: "OK" },
+        streamingData: {
+          adaptiveFormats: [
+            {
+              itag: 140,
+              url: "https://rr2---sn-test.googlevideo.com/videoplayback?id=direct-audio",
+              mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+              averageBitrate: 128_000,
+              contentLength: "3210000",
+            },
+          ],
+        },
+      });
+    const result = await song_url({ id: "publicSong", level: "hq" });
+    expect(result).toMatchObject({
+      code: 200,
+      data: { client: "ANDROID_VR", contentLength: 3_210_000 },
+    });
+    expect(mocks.requestInnerTube).toHaveBeenCalledTimes(2);
+    expect(mocks.requestInnerTube.mock.calls[0][2]).toMatchObject({
+      clientId: "WEB_REMIX",
+      cookies: { SAPISID: "test-only" },
+    });
+    expect(mocks.requestInnerTube.mock.calls[1][2]).toMatchObject({
+      clientId: "ANDROID_VR",
+    });
+    expect(mocks.requestInnerTube.mock.calls[1][2]).not.toHaveProperty("cookies");
+  });
+
+  it("never retries signed-in DRM media through a public client", async () => {
+    mocks.getSessionCookies.mockReturnValue({ SAPISID: "test-only" });
+    mocks.requestInnerTube.mockResolvedValueOnce({
+      playabilityStatus: { status: "OK" },
+      streamingData: {
+        adaptiveFormats: [
+          {
+            signatureCipher: "s=protected-test",
+            mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+            drmFamilies: ["widevine"],
+          },
+        ],
+      },
+    });
+    const result = await song_url({ id: "protectedSong", level: "hq" });
+    expect(result.code).toBe(404);
+    expect(mocks.requestInnerTube).toHaveBeenCalledOnce();
+  });
+
   it("does not bypass signed-in regional restrictions", async () => {
     mocks.getSessionCookies.mockReturnValue({ SAPISID: "test-only" });
     mocks.requestInnerTube.mockResolvedValue({

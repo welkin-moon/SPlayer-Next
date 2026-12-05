@@ -152,7 +152,22 @@ export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> =
         };
       }
 
-      const hasCipherOnly = formats.some((fmt) => Boolean(fmt.signatureCipher || fmt.cipher));
+      const hasCipherOnly = formats.some(
+        (fmt) =>
+          Boolean(fmt.signatureCipher || fmt.cipher) &&
+          typeof fmt.mimeType === "string" &&
+          fmt.mimeType.toLowerCase().startsWith("audio/"),
+      );
+      const hasDrmFormats = formats.some((fmt) =>
+        Boolean(fmt.drmFamilies?.length || fmt.drmTrackType || fmt.licenseInfos?.length),
+      );
+      // Signed-in WEB_REMIX currently returns only standard ciphered audio for some
+      // publicly playable songs even when playabilityStatus=OK. No raw stream is usable.
+      // Try another public client that provides its own direct URL rather than trying
+      // to decipher signatures. Never retry if the response contains DRM information.
+      if (signedIn && clientId === "WEB_REMIX" && hasCipherOnly && !hasDrmFormats) {
+        allowPublicClientFallback = true;
+      }
       businessFailures++;
       lastReason = hasCipherOnly
         ? `${clientId}: audio formats require signature deciphering`
