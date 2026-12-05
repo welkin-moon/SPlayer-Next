@@ -45,6 +45,7 @@ export type NeteasePlayUrlResult =
       available: true;
       url: string;
       isTrial: boolean;
+      refreshAt?: number;
       level?: QualityLevel;
       size?: number;
       /** 仅命中试听时附带更高档位遇到的分类失败原因（如 VIP 限制） */
@@ -63,9 +64,13 @@ export interface NeteaseSessionRecovery {
 /**
  * 分类官方播放地址响应
  * @param item - song/url 返回的单曲数据
+ * @param requestedAt - 取址请求开始的时间戳，单位为毫秒
  * @returns 可播放地址或明确的不可播放原因
  */
-export const classifyNeteasePlayUrl = (item: unknown): NeteasePlayUrlResult => {
+export const classifyNeteasePlayUrl = (
+  item: unknown,
+  requestedAt = Date.now(),
+): NeteasePlayUrlResult => {
   if (!item || typeof item !== "object") {
     return { available: false, errorCode: ErrorCode.NETEASE_UNAVAILABLE };
   }
@@ -75,13 +80,17 @@ export const classifyNeteasePlayUrl = (item: unknown): NeteasePlayUrlResult => {
     fee?: unknown;
     level?: unknown;
     size?: unknown;
+    expi?: unknown;
   };
   if (typeof data.url === "string" && data.url) {
     const rawSize = Number(data.size);
+    const ttlMs = typeof data.expi === "number" ? data.expi * 1000 : NaN;
+    const refreshAt = Number.isSafeInteger(ttlMs) && ttlMs > 0 ? requestedAt + ttlMs : undefined;
     return {
       available: true,
       url: data.url,
       isTrial: data.freeTrialInfo != null,
+      refreshAt,
       level: mapNeteaseLevelToQuality(data.level),
       size: Number.isFinite(rawSize) && rawSize > 0 ? rawSize : undefined,
     };
@@ -125,6 +134,7 @@ const requestPlayUrlWithFallback = async (
 
   for (const candidate of candidates) {
     if (shouldContinue && !shouldContinue()) return { available: false, cancelled: true };
+    const requestedAt = Date.now();
     let body: { data?: unknown[] };
     try {
       body = await neteaseCall<{ data?: unknown[] }>(
@@ -140,7 +150,7 @@ const requestPlayUrlWithFallback = async (
       continue;
     }
     if (shouldContinue && !shouldContinue()) return { available: false, cancelled: true };
-    const classified = classifyNeteasePlayUrl(body?.data?.[0]);
+    const classified = classifyNeteasePlayUrl(body?.data?.[0], requestedAt);
     if (classified.available) {
       if (!classified.isTrial) return classified;
       if (!trialResult) trialResult = classified;

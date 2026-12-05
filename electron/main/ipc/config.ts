@@ -3,6 +3,7 @@ import path from "node:path";
 import { dialog, ipcMain } from "electron";
 import { store } from "@main/store";
 import { setConfigValue } from "@main/store/applyChange";
+import { pruneLocalLyricRepos } from "@main/services/localLyricRepo";
 import type { ConfigPath } from "@main/store/types";
 import { systemLog } from "@main/utils/logger";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
@@ -17,7 +18,6 @@ import {
   type ConfigReplaceOptions,
 } from "@shared/config/backup";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
-
 /** 注册配置相关 IPC */
 export const registerConfigIpc = (): void => {
   ipcMain.handle("config:get", (_event, keyPath: string) => store.get(keyPath as ConfigPath));
@@ -34,6 +34,7 @@ export const registerConfigIpc = (): void => {
   ipcMain.handle("config:reset", () => {
     if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法重置配置");
     store.clear();
+    pruneLocalLyricRepos();
     syncUpdateChannel();
     refreshPowerBlocker();
   });
@@ -45,6 +46,7 @@ export const registerConfigIpc = (): void => {
       if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法替换配置");
       if (!isPlainRecord(payload)) throw new Error("无效的配置数据");
       store.replaceAll(payload, options);
+      pruneLocalLyricRepos();
       syncUpdateChannel();
       refreshPowerBlocker();
     },

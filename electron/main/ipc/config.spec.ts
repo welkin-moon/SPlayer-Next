@@ -3,6 +3,8 @@ import { defaultSystemConfig } from "@shared/defaults/settings";
 import type { SystemConfig } from "@shared/types/settings";
 import { CONFIG_META_VERSION_KEY, type ConfigImportResult } from "@shared/config/backup";
 import { buildReplacedConfig } from "@main/store/replace";
+import { migrations } from "@main/store/migrations";
+import { deepMerge } from "@main/store/utils";
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: unknown[]) => unknown>(),
@@ -45,6 +47,7 @@ vi.mock("@main/store", () => ({
     replaceAll: mocks.replaceAll,
   },
 }));
+vi.mock("@main/services/localLyricRepo", () => ({ pruneLocalLyricRepos: vi.fn() }));
 vi.mock("@main/services/updater", () => ({
   getUpdateState: () => ({ phase: mocks.phase }),
   syncUpdateChannel: mocks.sync,
@@ -247,7 +250,7 @@ describe("buildReplacedConfig 安全替换与迁移", () => {
     current.library.scanDirs = ["D:\\LocalMusic"];
     current.download.dir = "D:\\LocalDownloads";
     current.cache.dir = "D:\\LocalCache";
-    current.localLyric.repoDir = "D:\\LocalLyrics";
+    current.localLyric.repoDirs = ["D:\\LocalLyrics"];
     current.system.onboardingCompleted = true;
     current.system.agreedAgreementVersion = 4;
     current.windowStates.main.width = 1600;
@@ -259,7 +262,7 @@ describe("buildReplacedConfig 安全替换与迁移", () => {
         library: { scanDirs: ["/Users/other/Music"] },
         download: { dir: "/Users/other/Downloads", quality: "hi-res" },
         cache: { dir: "/Users/other/Cache" },
-        localLyric: { repoDir: "/Users/other/Lyrics", enableLocalTTMLOverride: true },
+        localLyric: { repoDirs: ["/Users/other/Lyrics"], enableLocalLyricOverride: true },
         mcp: { enabled: true, accessKey: "attacker-key" },
         system: { onboardingCompleted: false, agreedAgreementVersion: 0, uiZoom: 125 },
         windowStates: { main: { width: 900, height: 600, x: 10, y: 10, maximized: false } },
@@ -276,8 +279,8 @@ describe("buildReplacedConfig 安全替换与迁移", () => {
     expect(replaced.download.dir).toBe("D:\\LocalDownloads");
     expect(replaced.download.quality).toBe("hi-res");
     expect(replaced.cache.dir).toBe("D:\\LocalCache");
-    expect(replaced.localLyric.repoDir).toBe("D:\\LocalLyrics");
-    expect(replaced.localLyric.enableLocalTTMLOverride).toBe(true);
+    expect(replaced.localLyric.repoDirs).toEqual(["D:\\LocalLyrics"]);
+    expect(replaced.localLyric.enableLocalLyricOverride).toBe(true);
     expect(replaced.system.onboardingCompleted).toBe(true);
     expect(replaced.system.agreedAgreementVersion).toBe(4);
     expect(replaced.system.uiZoom).toBe(125);
@@ -306,7 +309,7 @@ describe("buildReplacedConfig 安全替换与迁移", () => {
 
     expect(replaced.update.channel).toBe("beta");
     expect(replaced.lyric.amllDbServer).toBe("");
-    expect((replaced as unknown as Record<string, unknown>)[CONFIG_META_VERSION_KEY]).toBe(2);
+    expect((replaced as unknown as Record<string, unknown>)[CONFIG_META_VERSION_KEY]).toBe(3);
     expect(replaced.mcp.accessKey).toBe("keep-local-mcp-key");
     expect(replaced.hotkeys.globalEnabled).toBe(false);
     expect(replaced.hotkeys.bindings["player.togglePlay"]).toEqual({ inApp: null, global: null });
@@ -318,5 +321,15 @@ describe("buildReplacedConfig 安全替换与迁移", () => {
       update: { channel: "nightly-invalid" },
     });
     expect(replaced.update.channel).toBe("stable");
+  });
+});
+
+it.each(["D:\\Lyrics", ""])("迁移旧版歌词库目录 %j 和开关", (repoDir) => {
+  const localLyric = { repoDir, enableLocalTTMLOverride: !!repoDir };
+  const config = deepMerge(defaultSystemConfig, { localLyric });
+  migrations.find((migration) => migration.version === 3)!.migrate(config);
+  expect(config.localLyric).toEqual({
+    repoDirs: repoDir ? [repoDir] : [],
+    enableLocalLyricOverride: !!repoDir,
   });
 });

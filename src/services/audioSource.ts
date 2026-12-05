@@ -112,6 +112,8 @@ export const resetResolvedCacheMetaForTest = (clearStorage = false): void => {
 
 /** 解析选项 */
 export interface ResolveTrackSourceOptions {
+  /** 当前磁盘缓存已读失败，恢复时直接选择其他源 */
+  skipCache?: boolean;
   /** 已下载文件加载失败时跳过，继续解析缓存或在线音源 */
   skipDownloaded?: boolean;
   /** 将解析失败原因交给播放流程，供提示和跳曲决策使用 */
@@ -139,6 +141,7 @@ export type OnlineResolveResult =
       ok: true;
       url: string;
       isTrial: boolean;
+      refreshAt?: number;
       provider: "official" | "plugin" | "trial";
       pluginId?: string;
       resolvedMeta?: ResolvedQualityMeta;
@@ -277,8 +280,12 @@ const resolveOnlineUrl = async (
   options: ResolveTrackSourceOptions = {},
 ): Promise<OnlineResolveResult> => {
   const settings = useSettingsStore();
-  let trialUrl: string | null = null;
-  let trialErrorCode: ErrorCode | null = null;
+  let trial: {
+    url: string;
+    refreshAt?: number;
+    fallbackErrorCode?: ErrorCode;
+    resolvedMeta?: ResolvedQualityMeta;
+  } | null = null;
   let officialErrorCode: ErrorCode | null = null;
   if (track.source === "netease" && !options.skipOfficialOnline) {
     const user = useUserStore();
@@ -307,13 +314,22 @@ const resolveOnlineUrl = async (
         return {
           ok: true,
           url: resolved.url,
+          refreshAt: resolved.refreshAt,
           isTrial: false,
           provider: "official",
           resolvedMeta,
         };
       } else {
-        trialUrl = resolved.url;
-        trialErrorCode = resolved.fallbackErrorCode ?? null;
+        trial = {
+          url: resolved.url,
+          refreshAt: resolved.refreshAt,
+          fallbackErrorCode: resolved.fallbackErrorCode,
+          resolvedMeta: {
+            ...(resolved.level ? { qualityLevel: resolved.level } : {}),
+            ...(resolved.size ? { fileSize: resolved.size } : {}),
+            bindFileSize: true,
+          },
+        };
       }
     } catch (err) {
       if (options.shouldContinue && !options.shouldContinue()) {
@@ -370,11 +386,18 @@ const resolveOnlineUrl = async (
     return { ok: false, cancelled: true };
   }
   if (pluginResolved.ok) return pluginResolved;
-  if (trialUrl && settings.player.allowTrialPlay) {
-    return { ok: true, url: trialUrl, isTrial: true, provider: "trial" };
+  if (trial && settings.player.allowTrialPlay) {
+    return {
+      ok: true,
+      url: trial.url,
+      refreshAt: trial.refreshAt,
+      isTrial: true,
+      provider: "trial",
+      ...(trial.resolvedMeta ? { resolvedMeta: trial.resolvedMeta } : {}),
+    };
   }
-  if (trialUrl) {
-    return { ok: false, errorCode: trialErrorCode ?? ErrorCode.NETEASE_TRIAL_DISABLED };
+  if (trial) {
+    return { ok: false, errorCode: trial.fallbackErrorCode ?? ErrorCode.NETEASE_TRIAL_DISABLED };
   }
   if (officialErrorCode) return { ok: false, errorCode: officialErrorCode };
   return pluginResolved;
@@ -387,6 +410,8 @@ const resolveOnlineUrl = async (
  */
 export interface ResolvedTrackSource {
   source: string;
+  /** 下次打开网络音源前应当重新取址的时间戳，单位为毫秒 */
+  refreshAt?: number;
   fromCache: boolean;
   provider: "local" | "download" | "cache" | "streaming" | "official" | "plugin" | "trial";
   pluginId?: string;
@@ -462,7 +487,7 @@ export const resolveTrackSource = async (
   }
   const cacheKey = buildSongCacheKey(track, songLevel);
   const cacheEnabled = settings.system.cache?.songCache?.enabled === true && cacheKey !== null;
-  if (cacheEnabled) {
+  if (cacheEnabled && !options.skipCache) {
     const cached = await window.api.cache.song.lookup(cacheKey!);
     if (cached) {
       const remembered = readCacheMeta(cacheKey!);
@@ -512,6 +537,7 @@ export const resolveTrackSource = async (
       const url = resolved.url;
       const result: ResolvedTrackSource = {
         source: url,
+        refreshAt: resolved.refreshAt,
         fromCache: false,
         provider: resolved.provider,
         pluginId: resolved.pluginId,
@@ -520,6 +546,7 @@ export const resolveTrackSource = async (
       if (cacheEnabled && !resolved.isTrial) {
         result.cacheRequest = async (preloadId, signal) => {
           if (signal?.aborted) return null;
+          if (resolved.refreshAt != null && resolved.refreshAt <= Date.now()) return null;
           const cachedPath = await window.api.cache.song.fetch(
             cacheKey,
             track.source,

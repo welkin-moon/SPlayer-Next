@@ -23,7 +23,7 @@ const makePopulatedMainConfig = () => {
   (cfg.library as Record<string, unknown>).scanDirs = ["D:\\Music", "E:\\FLAC"];
   (cfg.download as Record<string, unknown>).dir = "D:\\Downloads";
   (cfg.cache as Record<string, unknown>).dir = "D:\\Cache";
-  (cfg.localLyric as Record<string, unknown>).repoDir = "D:\\Lyrics";
+  (cfg.localLyric as Record<string, unknown>).repoDirs = ["D:\\Lyrics"];
   (cfg.mcp as Record<string, unknown>).enabled = true;
   (cfg.mcp as Record<string, unknown>).accessKey = "super-secret-mcp-token";
   (cfg.update as Record<string, unknown>).channel = "beta";
@@ -90,7 +90,7 @@ describe("shared/config/backup", () => {
       expect(backup.main.library).toBeUndefined();
       expect((backup.main.download as Record<string, unknown>).dir).toBeUndefined();
       expect((backup.main.cache as Record<string, unknown>).dir).toBeUndefined();
-      expect((backup.main.localLyric as Record<string, unknown>).repoDir).toBeUndefined();
+      expect((backup.main.localLyric as Record<string, unknown>).repoDirs).toBeUndefined();
       expect((backup.main.system as Record<string, unknown>).onboardingCompleted).toBeUndefined();
       expect(
         (backup.main.system as Record<string, unknown>).agreedAgreementVersion,
@@ -146,7 +146,7 @@ describe("shared/config/backup", () => {
       ]);
       expect((backup.main.download as Record<string, unknown>).dir).toBe("D:\\Downloads");
       expect((backup.main.cache as Record<string, unknown>).dir).toBe("D:\\Cache");
-      expect((backup.main.localLyric as Record<string, unknown>).repoDir).toBe("D:\\Lyrics");
+      expect((backup.main.localLyric as Record<string, unknown>).repoDirs).toEqual(["D:\\Lyrics"]);
       expect((backup.main.system as Record<string, unknown>).onboardingCompleted).toBe(true);
       expect((backup.main.system as Record<string, unknown>).agreedAgreementVersion).toBe(3);
 

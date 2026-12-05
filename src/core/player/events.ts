@@ -16,13 +16,14 @@ import { setDeviceVolume } from "@/services/deviceVolume";
 import * as playStats from "./stats";
 import {
   applySavedVolumeForActiveDevice,
+  confirmPlaybackProgress,
+  deferTrackEnd,
   getActiveDeviceId,
   hasReachedSeekTarget,
   insertManyToQueue,
   invalidatePlaybackOperation,
   isSmartTransitionActive,
   isSeeking,
-  markSeek,
   nextTrack,
   pause,
   play,
@@ -38,11 +39,13 @@ import {
   setRepeatMode,
   setShuffleMode,
   setVolume,
+  shouldContinuePlayback,
+  stop,
   trySmartTransition,
 } from "./index";
 
-/** 防止 ended 事件重入 */
-let endedGuard = false;
+/** 正在结算的曲尾代次，CUE 的展示时间轴结束以 null 标记 */
+let endingGeneration: number | null | undefined;
 
 /**
  * 读取开放给主进程查询的渲染端播放设置快照
@@ -62,11 +65,20 @@ const snapshotRendererSettings = (
   layout: player.layout,
 });
 
-/** 按当前播放模式结算并进入下一步 */
-const finishCurrentTrack = async (): Promise<void> => {
+/**
+ * 按当前播放模式结算曲尾，允许新曲在上一轮交接返回前结束
+ * @param generation - 原生曲尾所属代次
+ */
+const finishCurrentTrack = async (generation?: number): Promise<void> => {
   const status = useStatusStore();
-  if (endedGuard) return;
-  endedGuard = true;
+  if (!shouldContinuePlayback()) return;
+  if (
+    endingGeneration !== undefined &&
+    (generation === undefined || endingGeneration === generation)
+  )
+    return;
+  const round = generation ?? null;
+  endingGeneration = round;
   try {
     const stopByTimer = autoClose.onTrackEnded();
     // FM 模式跳过
@@ -81,7 +93,7 @@ const finishCurrentTrack = async (): Promise<void> => {
       await nextTrack();
     }
   } finally {
-    endedGuard = false;
+    if (endingGeneration === round) endingGeneration = undefined;
   }
 };
 
@@ -97,6 +109,7 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       if (event.data.state === "loading" || status.trackLoading) break;
       /** 失败路径已置为空闲时，迟到的停止通知不能取消待执行的自动跳曲 */
       if (
+        !event.terminal &&
         (event.data.state === "idle" || event.data.state === "stopped") &&
         status.state !== "idle" &&
         status.state !== "stopped"
@@ -125,11 +138,19 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       playback.setPlaying(event.data.state === "playing");
       break;
     case "seek":
-      markSeek(event.data.position);
-      break;
-    case "seekTo":
+      // 保留旧式仅前端跳转事件兼容（若仍有路径触发）
       await seek(event.data.position);
       break;
+    case "seekTo": {
+      const { position, requestId } = event.data;
+      let success = false;
+      try {
+        success = await seek(position);
+      } finally {
+        if (requestId) window.api.player.respondSeek(requestId, success);
+      }
+      break;
+    }
     case "setVolume":
       await setVolume(event.data.volume);
       break;
@@ -145,6 +166,7 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       if (status.trackLoading) break;
       // seek 后丢弃旧位置，直到后端推送的位置到达 seek 目标附近
       if (!hasReachedSeekTarget(event.data.position)) break;
+      confirmPlaybackProgress(event.data.position, status.position);
       const adjusted = playback.setCurrentTime(event.data.position);
       status.position = adjusted;
       if (event.data.duration > 0) {
@@ -171,13 +193,13 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
       playback.setFftFrame(event.data.ldata, event.data.rdata);
       break;
     case "ended": {
-      if (isSmartTransitionActive()) break;
-      await finishCurrentTrack();
+      if (status.trackLoading) deferTrackEnd(event.generation);
+      else if (!isSmartTransitionActive()) await finishCurrentTrack(event.generation);
       break;
     }
     case "sourceError":
       // 音源失效（网络中断 / URL 过期）
-      await recoverFromSourceFailure();
+      await recoverFromSourceFailure(event.data);
       break;
     case "play":
       await play();
@@ -259,6 +281,9 @@ export const handleEvent = async (event: PlayerEvent): Promise<void> => {
     }
     case "pause":
       await pause();
+      break;
+    case "stop":
+      await stop();
       break;
     case "next":
       await nextTrack();

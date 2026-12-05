@@ -35,4 +35,7 @@ export const registerNowPlayingIpc = (): void => {
   });
   nowPlaying.onLikeChange((data) => broadcast("nowPlaying:like-change", data));
   nowPlaying.onVolumeChange((data) => broadcast("nowPlaying:volume-change", data));
+  nowPlaying.onLikeStateChangeEvent((data) => {
+    wsBroadcast({ type: "likeStateChanged", data });
+  });
 };

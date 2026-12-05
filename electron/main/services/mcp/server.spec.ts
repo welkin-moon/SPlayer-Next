@@ -267,7 +267,7 @@ describe("MCP Server 工具与资源扩展", () => {
     state.config.download.dir = "C:\\Private\\Downloads";
     state.config.cache.dir = "C:\\Private\\Cache";
     state.config.library.scanDirs = ["C:\\Private\\Music"];
-    state.config.localLyric.repoDir = "C:\\Private\\Lyrics";
+    state.config.localLyric.repoDirs = ["C:\\Private\\Lyrics"];
     state.config.system.networkProxy = {
       protocol: "http",
       host: "user:pass@127.0.0.1",

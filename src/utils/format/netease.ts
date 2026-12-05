@@ -116,8 +116,20 @@ const parseDisc = (cd: string | undefined): Pick<Track, "disc" | "discTitle"> =>
 };
 
 /**
- *  song → 应用层 Track
+ * 解析毫秒时间戳对应的发行年份
+ * @param publishTime - 发行时间（Unix ms）
+ * @returns 有效年份，缺失或无效时返回 undefined
+ */
+const parsePublishYear = (publishTime: number | undefined): number | undefined => {
+  if (!publishTime || !Number.isFinite(publishTime)) return undefined;
+  const year = new Date(publishTime).getFullYear();
+  return year >= 1800 && year <= 9999 ? year : undefined;
+};
+
+/**
+ * song → 应用层 Track
  * @param song - 原始 song 对象
+ * @returns 统一 Track 对象
  */
 export const songToTrack = (song: NeteaseSong): Track => {
   // 兼容旧字段
@@ -129,6 +141,8 @@ export const songToTrack = (song: NeteaseSong): Track => {
   const comment = aliasList?.find((s) => s?.trim()) ?? undefined;
   const audio = pickQuality(song);
   const qualitySizes = extractQualitySizes(song);
+  const year = parsePublishYear(song.publishTime ?? album?.publishTime);
+  const track = song.no && song.no > 0 ? song.no : undefined;
   return {
     id: String(song.id),
     source: "netease",
@@ -137,8 +151,10 @@ export const songToTrack = (song: NeteaseSong): Track => {
     artists: ar
       .filter((artist) => artist.name?.trim())
       .map((artist) => ({ id: String(artist.id), name: artist.name.trim() })),
-    album: album ? { id: String(album.id), name: album.name, cover } : undefined,
+    album: album ? { id: String(album.id), name: album.name, cover, year } : undefined,
     ...parseDisc(song.cd),
+    track,
+    year,
     duration: song.dt ?? song.duration ?? 0,
     cover,
     coverOriginal,

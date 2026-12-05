@@ -42,6 +42,7 @@ import { setOrpheusProtocolRegistered } from "@main/services/orpheus";
 import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
 import { syncUpdateChannel } from "@main/services/updater";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
+import { pruneLocalLyricRepos } from "@main/services/localLyricRepo";
 
 /**
  * 应用配置写入后的主进程副作用
@@ -50,6 +51,11 @@ import { refreshPowerBlocker } from "@main/utils/powerBlocker";
  */
 export const applyConfigChange = (keyPath: string, value: unknown): void => {
   switch (keyPath) {
+    case "localLyric":
+    case "localLyric.repoDirs":
+    case "localLyric.enableLocalLyricOverride":
+      pruneLocalLyricRepos();
+      break;
     case "player.keepScreenAwake":
       refreshPowerBlocker();
       break;

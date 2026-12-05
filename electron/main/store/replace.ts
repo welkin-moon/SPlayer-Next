@@ -85,7 +85,7 @@ export const buildReplacedConfig = (
     next.library.scanDirs = [...current.library.scanDirs];
     next.download.dir = current.download.dir;
     next.cache.dir = current.cache.dir;
-    next.localLyric.repoDir = current.localLyric.repoDir;
+    next.localLyric.repoDirs = [...current.localLyric.repoDirs];
     next.system.onboardingCompleted = current.system.onboardingCompleted;
     next.system.agreedAgreementVersion = current.system.agreedAgreementVersion;
   }

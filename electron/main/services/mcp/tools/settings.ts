@@ -100,7 +100,8 @@ const MAIN_SETTINGS_ALLOWLIST: Record<string, z.ZodType> = {
   "download.lyricFileFormat": z.enum(["lrc", "enhanced-lrc"]),
   "lyric.enableOnlineTTMLLyric": z.boolean(),
   "lyric.amllDbServer": z.string().max(300),
-  "localLyric.enableLocalTTMLOverride": z.boolean(),
+  "localLyric.enableLocalLyricOverride": z.boolean(),
+  "desktopLyric.orientation": z.enum(["horizontal", "vertical"]),
   "desktopLyric.showTranslation": z.boolean(),
   "desktopLyric.doubleLine": z.boolean(),
   "desktopLyric.wordByWord": z.boolean(),
@@ -228,7 +229,7 @@ const readSettingsSection = async (
   const readLyric = () => ({
     enableOnlineTTMLLyric: config.lyric.enableOnlineTTMLLyric,
     amllDbServer: config.lyric.amllDbServer,
-    enableLocalTTMLOverride: config.localLyric.enableLocalTTMLOverride,
+    enableLocalLyricOverride: config.localLyric.enableLocalLyricOverride,
     desktopLyric: config.desktopLyric,
     dynamicIsland: config.dynamicIsland,
     taskbarLyric: config.taskbarLyric,

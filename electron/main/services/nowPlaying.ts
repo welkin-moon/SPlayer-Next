@@ -20,7 +20,10 @@ type NowPlayingEvents = {
   /** 当前曲目歌词偏移变化 */
   "lyric-offset-change": [NowPlayingLyricOffsetSync];
   /** 当前曲目喜欢状态变化 */
+  /** 当前曲目喜欢状态变化 */
   "like-change": [{ liked: boolean }];
+  /** 外部 API 当前曲目喜欢状态变化 */
+  "like-state-change": [{ liked: boolean }];
   /** 当前播放器音量变化 */
   "volume-change": [{ volume: number }];
 };
@@ -57,7 +60,7 @@ let playState: PlayerState = "idle";
 let playSpeed = 1.0;
 /** 当前曲目对应的歌词偏移（ms，正值为歌词提前） */
 let currentLyricOffsetMs = 0;
-/** 当前曲目喜欢状态 */
+/** 当前曲目是否已喜欢 */
 let currentLiked = false;
 /** 当前播放器线性音量（0.0 ~ 1.0） */
 let currentVolume = Number.isFinite(store.get("player.volume")) ? store.get("player.volume") : 1;
@@ -118,6 +121,10 @@ export const update = (track: Track | null, lyric: LyricLine[], source: LyricDat
   }
   if (trackChanged) {
     emitter.emit("track-change", { track });
+    if (!track && currentLiked) {
+      currentLiked = false;
+      emitter.emit("like-state-change", { liked: false });
+    }
   }
   // 曲目或歌词源任一变化都重读偏移并广播
   const key = track?.id ? offsetKey(track.id, source) : "";
@@ -192,6 +199,17 @@ export const onSpeedChange = (speed: number): void => {
 const LYRIC_OFFSET_LIMIT_MS = 60_000;
 
 /**
+ * 同步当前曲目喜欢状态
+ * @param liked - 是否已喜欢
+ */
+export const onLikeStateChange = (liked: boolean): void => {
+  if (currentLiked === liked) return;
+  currentLiked = liked;
+  emitter.emit("like-change", { liked });
+  emitter.emit("like-state-change", { liked });
+};
+
+/**
  * 写入指定曲目的歌词偏移；0 视为清除
  * 偏移跟随当前歌词源，持久化到 store 并在影响当前曲目时广播
  * @param trackId - 目标 Track.id
@@ -218,11 +236,7 @@ export const setLyricOffset = (trackId: string, offsetMs: number): void => {
  * 同步当前曲目喜欢状态
  * @param liked - 是否已喜欢
  */
-export const setLikeState = (liked: boolean): void => {
-  if (currentLiked === liked) return;
-  currentLiked = liked;
-  emitter.emit("like-change", { liked });
-};
+export const setLikeState = onLikeStateChange;
 
 /**
  * 同步当前播放器线性音量
@@ -259,6 +273,7 @@ export const lightSnapshot = () => ({
   playing,
   state: playState,
   speed: playSpeed,
+  liked: currentLiked,
   lyricOffsetMs: currentLyricOffsetMs,
   lyricAvailable: currentLyric.length > 0,
   lyricLineCount: currentLyric.length,
@@ -281,6 +296,11 @@ export const clear = (): void => {
   currentSource = null;
   currentLyricOffsetMs = 0;
   currentOffsetKey = "";
+  if (currentLiked) {
+    currentLiked = false;
+    emitter.emit("like-change", { liked: false });
+    emitter.emit("like-state-change", { liked: false });
+  }
   emitter.emit("lyric-change", snapshot());
   emitter.emit("lyric-offset-change", { trackId: null, offsetMs: 0 });
 };
@@ -315,6 +335,14 @@ export const onLyricOffsetChange = (
 export const onLikeChange = (listener: (data: { liked: boolean }) => void): (() => void) => {
   emitter.on("like-change", listener);
   return () => emitter.off("like-change", listener);
+};
+
+/** 订阅外部 API 当前曲目喜欢状态变化 */
+export const onLikeStateChangeEvent = (
+  listener: (data: { liked: boolean }) => void,
+): (() => void) => {
+  emitter.on("like-state-change", listener);
+  return () => emitter.off("like-state-change", listener);
 };
 
 /** 订阅当前播放器音量变化 */
