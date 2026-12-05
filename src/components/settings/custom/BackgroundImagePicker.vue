@@ -1,8 +1,6 @@
 <script setup lang="ts">
 import { useThemeStore } from "@/stores/theme";
-import IconLucideImage from "~icons/lucide/image";
-import IconLucideImagePlus from "~icons/lucide/image-plus";
-import IconLucideX from "~icons/lucide/x";
+import { toast } from "@/composables/useToast";
 
 defineOptions({ inheritAttrs: false });
 
@@ -11,20 +9,23 @@ const theme = useThemeStore();
 
 const picking = ref(false);
 
-/** 选图 */
+/** 导入并预览选中的背景 */
 const handlePick = async (): Promise<void> => {
   if (picking.value) return;
   picking.value = true;
   try {
     const url = await window.api.theme.pickBackgroundImage();
     if (url) theme.imageBackground.src = url;
+  } catch {
+    toast.error(t("settings.backgroundImage.importFailed"));
   } finally {
     picking.value = false;
   }
 };
 
-/** 清除 */
+/** 清除当前背景并释放导入文件 */
 const handleClear = (): void => {
+  if (picking.value) return;
   theme.imageBackground.src = "";
   void window.api.theme.clearBackgroundImages();
 };
@@ -32,16 +33,16 @@ const handleClear = (): void => {
 
 <template>
   <div class="flex items-center gap-3">
-    <!-- 横向预览（背景图基本都是横屏，正方形会过度裁剪） -->
     <div
       class="w-24 h-14 shrink-0 rounded-lg border border-solid border-outline-variant/30 overflow-hidden bg-on-surface/5 flex items-center justify-center"
     >
-      <img
-        v-if="theme.imageBackground.src"
+      <BackgroundMedia
+        v-if="theme.imageBackground.src && !theme.backgroundFailure"
+        :key="theme.imageBackground.src"
         :src="theme.imageBackground.src"
-        class="w-full h-full object-cover"
-        draggable="false"
-        alt=""
+        class="pointer-events-none"
+        preview
+        @failed="theme.backgroundFailure = $event"
       />
       <IconLucideImage v-else class="size-6 text-on-surface-variant/50" />
     </div>
@@ -62,6 +63,7 @@ const handleClear = (): void => {
     <SButton
       v-if="theme.imageBackground.src"
       variant="ghost"
+      :disabled="picking"
       size="small"
       circle
       :title="t('settings.backgroundImage.clear')"
@@ -70,4 +72,7 @@ const handleClear = (): void => {
       <template #icon><IconLucideX /></template>
     </SButton>
   </div>
+  <p v-if="theme.backgroundFailure" role="status" class="max-w-72 text-sm text-on-surface-variant">
+    {{ t(`settings.backgroundImage.${theme.backgroundFailure}Failed`) }}
+  </p>
 </template>

@@ -7,9 +7,9 @@ export type ThemeSource = "default" | "custom" | "cover" | "solid";
 /** 背景层外观风格 */
 export type AppearanceStyle = "solid" | "image";
 
-/** 图片背景配置 */
+/** 自定义背景配置，沿用原有持久化键 */
 export interface ImageBackgroundConfig {
-  /** cache:// URL */
+  /** 应用导入的 cache:// 背景地址 */
   src: string;
   /** 背景模糊半径（px，0~80） */
   blur: number;
