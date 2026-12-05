@@ -20,6 +20,8 @@ import {
   fetchTrustedYTMusicStream,
   fetchTrustedYTMusicStreamWithFallbacks,
   fetchYTMusicDownloadStream,
+  fetchYTMusicRelayResponse,
+  fetchYTMusicSeekRange,
   rememberYTMusicStreamMeta,
 } from "./streamProxy";
 
@@ -117,6 +119,125 @@ describe("ytmusic streamProxy redirect allowlist, fallback & playback-emulated d
         }),
       }),
     );
+  });
+
+  it("serves native no-Range playback through bounded media requests", async () => {
+    mocks.fetchWithYTMusicProxy
+      .mockResolvedValueOnce(
+        new Response("HELLO_", {
+          status: 206,
+          headers: { "content-range": "bytes 0-5/11", "content-type": "audio/mp4" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("WORLD", {
+          status: 206,
+          headers: { "content-range": "bytes 6-10/11", "content-type": "audio/mp4" },
+        }),
+      );
+    const response = await fetchYTMusicRelayResponse([CDN1]);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-length")).toBe("11");
+    expect(await response.text()).toBe("HELLO_WORLD");
+    expect(mocks.fetchWithYTMusicProxy.mock.calls.map((call) => call[1].headers.Range)).toEqual([
+      "bytes=0-1048575",
+      "bytes=6-10",
+    ]);
+  });
+
+  it("fetches HEAD metadata through a one-byte bounded GET", async () => {
+    mocks.fetchWithYTMusicProxy.mockResolvedValueOnce(
+      new Response("H", {
+        status: 206,
+        headers: { "content-type": "audio/mp4", "content-range": "bytes 0-0/11" },
+      }),
+    );
+    const response = await fetchYTMusicRelayResponse([CDN1], { method: "HEAD" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-length")).toBe("11");
+    expect(response.body).toBeNull();
+    expect(mocks.fetchWithYTMusicProxy).toHaveBeenCalledWith(
+      CDN1,
+      expect.objectContaining({
+        method: "GET",
+        headers: expect.objectContaining({ Range: "bytes=0-0" }),
+      }),
+    );
+  });
+
+  it("never forwards an open-ended bytes=0- range to the upstream CDN", async () => {
+    mocks.fetchWithYTMusicProxy.mockResolvedValueOnce(
+      new Response("audio", {
+        status: 206,
+        headers: { "content-range": "bytes 0-4/5", "content-type": "audio/mp4" },
+      }),
+    );
+    const response = await fetchYTMusicRelayResponse([CDN1], { range: "bytes=0-" });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 0-4/5");
+    expect(response.headers.get("content-length")).toBe("5");
+    expect(await response.text()).toBe("audio");
+    expect(mocks.fetchWithYTMusicProxy).toHaveBeenCalledWith(
+      CDN1,
+      expect.objectContaining({
+        headers: expect.objectContaining({ Range: "bytes=0-1048575" }),
+      }),
+    );
+  });
+
+  it("supports native seeking from a nonzero offset without forwarding open-ended ranges", async () => {
+    mocks.fetchWithYTMusicProxy
+      .mockResolvedValueOnce(
+        new Response("O_WORL", {
+          status: 206,
+          headers: { "content-range": "bytes 4-9/11", "content-type": "audio/mp4" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("D", {
+          status: 206,
+          headers: { "content-range": "bytes 10-10/11", "content-type": "audio/mp4" },
+        }),
+      );
+    const response = await fetchYTMusicSeekRange([CDN1], { range: "bytes=4-", chunkSize: 6 });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-length")).toBe("7");
+    expect(response.headers.get("content-range")).toBe("bytes 4-10/11");
+    expect(await response.text()).toBe("O_WORLD");
+    expect(mocks.fetchWithYTMusicProxy.mock.calls.map((call) => call[1].headers.Range)).toEqual([
+      "bytes=4-9",
+      "bytes=10-10",
+    ]);
+  });
+
+  it("supports bounded ranges larger than the allowed upstream chunk", async () => {
+    mocks.fetchWithYTMusicProxy
+      .mockResolvedValueOnce(
+        new Response("abc", {
+          status: 206,
+          headers: { "content-range": "bytes 0-2/6", "content-type": "audio/mp4" },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("de", {
+          status: 206,
+          headers: { "content-range": "bytes 3-4/6", "content-type": "audio/mp4" },
+        }),
+      );
+    const response = await fetchYTMusicSeekRange([CDN1], {
+      range: "bytes=0-4",
+      chunkSize: 3,
+    });
+    expect(response.status).toBe(206);
+    expect(response.headers.get("content-range")).toBe("bytes 0-4/6");
+    expect(await response.text()).toBe("abcde");
+  });
+
+  it("rejects multiple seek ranges without requesting upstream audio", async () => {
+    await expect(fetchYTMusicSeekRange([CDN1], { range: "bytes=0-2,4-5" })).rejects.toThrow(
+      "Invalid YouTube Music seek Range",
+    );
+    expect(mocks.fetchWithYTMusicProxy).not.toHaveBeenCalled();
   });
 
   it("blocks untrusted or expired signed URLs without opening a media connection", async () => {

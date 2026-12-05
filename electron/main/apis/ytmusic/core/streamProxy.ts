@@ -382,6 +382,178 @@ export const fetchYTMusicDownloadStream = async (
 };
 
 /**
+ * 原生引擎 seek 可能使用 bytes=N- 或跨度大于 CDN 上限的请求。
+ * 每次只向上游请求 1 MiB 的有界范围，并把连续数据重新包装成标准 206。
+ */
+export const fetchYTMusicSeekRange = async (
+  urls: readonly string[],
+  options: {
+    range: string;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+    chunkSize?: number;
+  },
+): Promise<Response> => {
+  const match = /^bytes=(\d+)-(\d*)$/i.exec(options.range);
+  const suffix = /^bytes=-(\d+)$/i.exec(options.range);
+  const chunkSize = options.chunkSize ?? 1024 * 1024;
+  if (!Number.isSafeInteger(chunkSize) || chunkSize <= 0 || chunkSize > 1024 * 1024) {
+    throw new Error("Invalid YouTube Music seek chunk size");
+  }
+  if (!match && !suffix) throw new Error("Invalid YouTube Music seek Range");
+  let start = match ? Number(match[1]) : 0;
+  const limit = match && match[2] ? Number(match[2]) : undefined;
+  if (
+    !Number.isSafeInteger(start) ||
+    (limit !== undefined && (!Number.isSafeInteger(limit) || limit < start))
+  ) {
+    throw new Error("Invalid YouTube Music seek Range");
+  }
+  if (suffix) {
+    const size = Number(suffix[1]);
+    if (!Number.isSafeInteger(size) || size <= 0) {
+      throw new Error("Invalid YouTube Music suffix Range");
+    }
+    const probe = await fetchTrustedYTMusicStreamWithFallbacks(urls, {
+      method: "GET",
+      headers: { ...options.headers, Range: "bytes=0-0" },
+      signal: options.signal,
+    });
+    const probeRange = parseContentRange(probe.headers.get("content-range"));
+    await probe.body?.cancel().catch(() => {});
+    if (probe.status !== 206 || !probeRange || probeRange.start !== 0) {
+      throw new Error("Invalid YouTube Music suffix metadata");
+    }
+    start = Math.max(0, probeRange.total - size);
+  }
+  const firstEnd = Math.min(limit ?? Number.MAX_SAFE_INTEGER, start + chunkSize - 1);
+  const first = await fetchTrustedYTMusicStreamWithFallbacks(urls, {
+    method: "GET",
+    headers: { ...options.headers, Range: "bytes=" + start + "-" + firstEnd },
+    signal: options.signal,
+  });
+  const initialRange = parseContentRange(first.headers.get("content-range"));
+  if (
+    first.status !== 206 ||
+    !initialRange ||
+    initialRange.start !== start ||
+    initialRange.end > firstEnd ||
+    !first.body
+  ) {
+    await first.body?.cancel().catch(() => {});
+    throw new Error("Invalid YouTube Music seek response Range");
+  }
+  const end = Math.min(limit ?? initialRange.total - 1, initialRange.total - 1);
+  const totalLength = end - start + 1;
+  if (totalLength <= 0) {
+    await first.body.cancel().catch(() => {});
+    throw new Error("Invalid YouTube Music seek length");
+  }
+  const headers = new Headers({
+    "content-type": first.headers.get("content-type") ?? "audio/mp4",
+    "content-length": String(totalLength),
+    "content-range": "bytes " + start + "-" + end + "/" + initialRange.total,
+    "accept-ranges": "bytes",
+  });
+  const firstBody = first.body;
+  const wholeLength = initialRange.total;
+  let offset = initialRange.end + 1;
+  const stream = Readable.from(
+    (async function* () {
+      yield* Readable.fromWeb(firstBody as never);
+      while (offset <= end) {
+        const last = Math.min(end, offset + chunkSize - 1);
+        const response = await fetchTrustedYTMusicStreamWithFallbacks(urls, {
+          method: "GET",
+          headers: { ...options.headers, Range: "bytes=" + offset + "-" + last },
+          signal: options.signal,
+        });
+        const chunkRange = parseContentRange(response.headers.get("content-range"));
+        if (
+          response.status !== 206 ||
+          !chunkRange ||
+          chunkRange.start !== offset ||
+          chunkRange.end > last ||
+          chunkRange.total !== wholeLength ||
+          !response.body
+        ) {
+          await response.body?.cancel().catch(() => {});
+          throw new Error("Invalid YouTube Music follow-up seek Range");
+        }
+        yield* Readable.fromWeb(response.body as never);
+        offset = chunkRange.end + 1;
+      }
+    })(),
+    { objectMode: false, signal: options.signal },
+  );
+  return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
+    status: 206,
+    headers,
+  });
+};
+
+/**
+ * 原生引擎可能使用普通 GET、HEAD 或无界的 bytes=0-。部分 YouTube 客户端
+ * 只接受含结束位置的 Range，因此首播使用已经验证的有界分块重组路径。
+ */
+export const fetchYTMusicRelayResponse = async (
+  urls: readonly string[],
+  options: {
+    method?: "GET" | "HEAD";
+    range?: string;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+  } = {},
+): Promise<Response> => {
+  if (urls.length === 0) throw new Error("No YouTube Music stream URLs");
+  if (options.method === "HEAD") {
+    // 只用一个字节查询完整长度，避免向上游发送无 Range 的 HEAD。
+    const probe = await fetchTrustedYTMusicStreamWithFallbacks(urls, {
+      method: "GET",
+      headers: { ...options.headers, Range: "bytes=0-0" },
+      signal: options.signal,
+    });
+    const range = parseContentRange(probe.headers.get("content-range"));
+    await probe.body?.cancel().catch(() => {});
+    if (probe.status !== 206 || !range || range.start !== 0) {
+      throw new Error("Invalid YouTube Music HEAD metadata response");
+    }
+    return new Response(null, {
+      status: 200,
+      headers: {
+        "content-type": probe.headers.get("content-type") ?? "audio/mp4",
+        "content-length": String(range.total),
+        "accept-ranges": "bytes",
+      },
+    });
+  }
+  if (!options.range || /^bytes=0-$/i.test(options.range)) {
+    // iOS 签名直链实测仅支持 <= 1 MiB 的有界字节请求。先分片重组，
+    // 再按原生解码器请求恢复 HTTP Range 语义，避免 RangeUnavailable。
+    const stream = await fetchYTMusicDownloadStream(urls[0], {
+      signal: options.signal,
+      chunkSize: 1024 * 1024,
+      paceMs: 0,
+    });
+    const responseHeaders = new Headers(stream.headers);
+    responseHeaders.set("accept-ranges", "bytes");
+    if (!options.range) return new Response(stream.body, { status: 200, headers: responseHeaders });
+    const fullLength = Number(responseHeaders.get("content-length"));
+    if (!Number.isSafeInteger(fullLength) || fullLength <= 0) {
+      await stream.body?.cancel().catch(() => {});
+      throw new Error("Invalid YouTube Music reconstructed audio length");
+    }
+    responseHeaders.set("content-range", "bytes 0-" + (fullLength - 1) + "/" + fullLength);
+    return new Response(stream.body, { status: 206, headers: responseHeaders });
+  }
+  return fetchYTMusicSeekRange(urls, {
+    range: options.range,
+    headers: options.headers,
+    signal: options.signal,
+  });
+};
+
+/**
  * 启动按需本机回环代理服务器，隔离 YTM 音频流代理策略，避免修改全局原生引擎代理
  * @returns 监听端口号
  */
@@ -413,12 +585,13 @@ const ensureRelayServer = async (): Promise<number> => {
         const upstreamHeaders: Record<string, string> = {
           ...buildYTMusicPlaybackHeaders(entry.clientId),
         };
-        if (typeof req.headers.range === "string") {
-          upstreamHeaders.Range = req.headers.range;
+        if (req.method !== "GET" && req.method !== "HEAD") {
+          res.writeHead(405, { Allow: "GET, HEAD" }).end();
+          return;
         }
-
-        const upstream = await fetchTrustedYTMusicStreamWithFallbacks(entry.urls, {
-          method: req.method === "HEAD" ? "HEAD" : "GET",
+        const upstream = await fetchYTMusicRelayResponse(entry.urls, {
+          method: req.method,
+          range: typeof req.headers.range === "string" ? req.headers.range : undefined,
           headers: upstreamHeaders,
           signal: controller.signal,
         });
