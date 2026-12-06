@@ -117,7 +117,7 @@ export const registerConfigIpc = (): void => {
       data: parsed.data,
       preview: {
         ...parsed.preview,
-        fileName: path.basename(filePath),
+        fileName: path.win32.basename(filePath),
       },
     };
   });

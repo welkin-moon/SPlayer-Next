@@ -228,6 +228,15 @@ describe("配置备份导出与导入预览 IPC", () => {
     );
     expect((res.data.main.mcp as Record<string, unknown> | undefined)?.accessKey).toBeUndefined();
 
+    // Windows 和 POSIX 的绝对路径都只在预览中显示 basename，不能泄露目录。
+    mocks.showOpenDialog.mockResolvedValue({
+      canceled: false,
+      filePaths: ["/home/runner/backups/portable.json"],
+    });
+    const posix = (await invoke(null)) as ConfigImportResult;
+    expect(posix.ok).toBe(true);
+    if (posix.ok) expect(posix.preview.fileName).toBe("portable.json");
+
     // JSON 语法错误返回 parseFailed
     mocks.readFile.mockResolvedValue("{bad json");
     expect(await invoke(null)).toEqual({ ok: false, reason: "parseFailed" });
