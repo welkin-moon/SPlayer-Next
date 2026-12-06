@@ -587,6 +587,7 @@
     "context": {
       "play": "Play",
       "playNext": "Play Next",
+      "playQuality": "Play at quality",
       "showInExplorer": "Open Location",
       "copyFile": "Copy Song File",
       "copyPath": "Copy File Path",

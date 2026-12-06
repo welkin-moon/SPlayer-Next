@@ -1,10 +1,22 @@
 import type { Ref } from "vue";
 import type { PlaybackContext, Track } from "@shared/types/player";
-import type { QualityLevel } from "@/utils/quality";
+import {
+  formatBitDepth,
+  formatBitRate,
+  formatQualitySizeHint,
+  formatSampleRate,
+  getAvailableQualityLevels,
+  getQualityLevel,
+  QUALITY_LABELS,
+  type QualityLevel,
+} from "@/utils/quality";
 import type { CollectionType } from "@/types/collection";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import * as player from "@/core/player";
 import { useSettingsStore } from "@/stores/settings";
+import { useMediaStore } from "@/stores/media";
+import { isPlatform } from "@shared/types/platform";
+import { isLanClient } from "@/lan/client";
 import { usePluginsStore } from "@/stores/plugins";
 import { useStatusStore } from "@/stores/status";
 import { useDownloadStore } from "@/stores/download";
@@ -69,6 +81,7 @@ export const useTrackMenu = (
   const settings = useSettingsStore();
   const plugins = usePluginsStore();
   const download = useDownloadStore();
+  const media = useMediaStore();
   const { copy } = useCopyText();
   const isPlaylist = options.collectionType === "playlist";
   const isCloudView = options.collectionType === "cloud";
@@ -84,6 +97,45 @@ export const useTrackMenu = (
     const isOnline = !!getTrackShareUrl(track.value);
     const base: DropdownMenuItem[] = [
       { key: "play", label: t("songList.context.play"), icon: markRaw(IconPlay), show: showPlay },
+      {
+        key: "playQuality",
+        label: t("songList.context.playQuality"),
+        icon: markRaw(IconPlay),
+        show: !!track.value && isPlatform(source) && !track.value.cloud && !isLanClient(),
+        children: getAvailableQualityLevels(source, "desc").map((level) => {
+          const current = track.value!;
+          const playing = media.track?.id === current.id && media.track.source === current.source;
+          const active = playing ? media.detail?.quality : undefined;
+          const spec =
+            active && getQualityLevel(active) === level ? active : current.qualitySpecs?.[level];
+          const details = spec
+            ? [
+                spec.codec && spec.codec !== "unknown" ? spec.codec.toUpperCase() : "",
+                spec.sampleRate > 0 ? formatSampleRate(spec.sampleRate) : "",
+                spec.bitsPerSample > 0 ? formatBitDepth(spec.bitsPerSample) : "",
+                spec.bitRate > 0 ? formatBitRate(spec.bitRate) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : "";
+          const hint = formatQualitySizeHint(current, level);
+          const downloaded = download.historyTasks.some(
+            (task) =>
+              task.status === "done" &&
+              !!task.filePath &&
+              task.track.source === current.source &&
+              task.track.id === current.id &&
+              task.qualityLevel === level,
+          );
+          return {
+            key: "playQuality:" + level,
+            label: QUALITY_LABELS[level],
+            ...(hint ? { hint } : {}),
+            ...(details ? { details } : {}),
+            ...(downloaded ? { downloaded: true } : {}),
+          };
+        }),
+      },
       {
         key: "playNext",
         label: t("songList.context.playNext"),
@@ -229,6 +281,13 @@ export const useTrackMenu = (
   const handleSelect = async (key: string): Promise<void> => {
     const current = track.value;
     if (!current) return;
+    // 本次按指定音质播放：与普通播放/下载相互独立，不改全局默认音质。
+    if (key.startsWith("playQuality:")) {
+      const selected = key.slice("playQuality:".length) as QualityLevel;
+      if (!getAvailableQualityLevels(current.source).includes(selected)) return;
+      await player.playAtQuality(current, selected, options.playbackContext?.value);
+      return;
+    }
     // 下载子菜单：download:<音质>，空音质表示默认
     if (key.startsWith("download:")) {
       const quality = key.slice("download:".length);

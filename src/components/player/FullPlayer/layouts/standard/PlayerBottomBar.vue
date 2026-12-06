@@ -5,6 +5,7 @@ import { useMediaStore } from "@/stores/media";
 import { useSettingsStore } from "@/stores/settings";
 import { useFavorite } from "@/composables/useFavorite";
 import { useDownload, buildDownloadQualityItems } from "@/composables/useDownload";
+import { useTrackMenu } from "@/composables/useTrackMenu";
 import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useTimeFormat } from "@/composables/useTimeFormat";
 import { useProgressLyric } from "@/composables/useProgressLyric";
@@ -35,6 +36,16 @@ const canDownload = computed(
     displayTrack.value.source !== "local" &&
     displayTrack.value.source !== "plugin" &&
     settings.system.download.enabled,
+);
+
+/** 全屏标准布局同样提供单次音质播放入口，沿用歌曲菜单的列表与实际取址动作。 */
+const { items: trackMenuItems, handleSelect: onTrackMenuSelect } = useTrackMenu(
+  computed(() => displayTrack.value),
+  { hidePlayActions: true },
+);
+const playQualityItems = computed(
+  () =>
+    trackMenuItems.value.find((item) => item.key === "playQuality" && item.show)?.children ?? [],
 );
 
 const downloadQualityItems = computed(() =>
@@ -136,6 +147,28 @@ const showSourceAggregate = (): void => {
       >
         <template #icon><IconLucideListPlus /></template>
       </SButton>
+      <div v-if="playQualityItems.length" class="contents lt-md:hidden">
+        <SDropdownMenu
+          :items="playQualityItems"
+          cover
+          side="top"
+          align="start"
+          @select="onTrackMenuSelect"
+        >
+          <template #trigger>
+            <SButton
+              class="shrink-0"
+              type="cover"
+              variant="ghost"
+              size="large"
+              circle
+              :title="t('songList.context.playQuality')"
+            >
+              <template #icon><IconLucidePlay /></template>
+            </SButton>
+          </template>
+        </SDropdownMenu>
+      </div>
       <div v-if="canDownload" class="contents lt-md:hidden">
         <SDropdownMenu
           :items="downloadQualityItems"

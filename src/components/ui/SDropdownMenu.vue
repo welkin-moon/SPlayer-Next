@@ -9,6 +9,10 @@ export interface DropdownMenuItem {
   label: string;
   /** 可选右侧辅助提示（如文件大小） */
   hint?: string;
+  /** 可选的第二行音频规格（仅显示真实可用元数据） */
+  details?: string;
+  /** 指定音质有已完成的下载任务 */
+  downloaded?: boolean;
   /** 图标组件 */
   icon?: Component;
   /** 是否禁用 */
@@ -117,7 +121,7 @@ const menuItemClass = computed(() =>
                 :avoid-collisions="true"
                 :collision-padding="12"
                 :style="{ zIndex }"
-                :class="[contentClass, 'max-h-60 overflow-y-auto']"
+                :class="[contentClass, 'max-h-60 overflow-y-auto max-w-[calc(100vw-24px)]']"
               >
                 <template v-for="(child, childIndex) in item.children" :key="child.key">
                   <SDivider
@@ -136,10 +140,23 @@ const menuItemClass = computed(() =>
                       v-if="child.icon"
                       class="size-3.5 opacity-60 shrink-0"
                     />
-                    <span>{{ child.label }}</span>
-                    <span v-if="child.hint" class="ml-auto pl-3 text-xs opacity-55 tabular-nums">
+                    <span class="min-w-0 flex-1 flex flex-col gap-0.5">
+                      <span class="truncate">{{ child.label }}</span>
+                      <span
+                        v-if="child.details"
+                        class="text-[11px] leading-tight opacity-60 tabular-nums truncate"
+                      >
+                        {{ child.details }}
+                      </span>
+                    </span>
+                    <span v-if="child.hint" class="ml-2 shrink-0 text-xs opacity-55 tabular-nums">
                       {{ child.hint }}
                     </span>
+                    <IconLucideDownload
+                      v-if="child.downloaded"
+                      class="size-3 shrink-0 opacity-65"
+                      :title="$t('download.alreadyDownloaded')"
+                    />
                   </DropdownMenuItem>
                 </template>
               </DropdownMenuSubContent>

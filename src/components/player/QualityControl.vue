@@ -42,7 +42,10 @@ const qualityLabel = computed(
 
 /** 当前曲目来源下生效的选中档位 */
 const activeSongLevel = computed(() =>
-  getEffectiveQualityLevel(settings.player.songLevel, media.track?.source),
+  getEffectiveQualityLevel(
+    status.temporaryQualityLevel ?? settings.player.songLevel,
+    media.track?.source,
+  ),
 );
 
 /** 音质菜单仅显示目录或播放引擎真实已知的规格，不猜测未公开的位深和体积。 */
@@ -89,7 +92,8 @@ const chipBase =
  */
 const onQualityChange = (value: string | number | boolean): void => {
   settings.player.songLevel = value as QualityLevel;
-  void player.reloadCurrentTrack();
+  // 全局设置手动切换时清除右键菜单对当前歌曲的单次覆盖。
+  void player.reloadCurrentTrack(undefined, undefined, undefined, false, null);
 };
 
 /** 打开完整音频输出信息弹窗 */
