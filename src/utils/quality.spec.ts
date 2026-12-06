@@ -1,4 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { createPinia, setActivePinia } from "pinia";
+import { effectScope, nextTick, ref } from "vue";
+import { describe, expect, it, vi } from "vitest";
+import type { DownloadTask } from "@shared/types/download";
+import {
+  useCachedQualityLevels,
+  useDownloadedQualityLevels,
+  useDownloadStore,
+} from "@/stores/download";
 import type { AudioQuality, Track } from "@shared/types/player";
 import {
   formatBitDepth,
@@ -7,6 +15,11 @@ import {
   formatQualitySizeHint,
   formatSampleRate,
   getAvailableQualityLevels,
+  getAudioQualityFields,
+  getLoadedAudioQuality,
+  getPlaybackQualityLabel,
+  getQualityMenuRow,
+  getTrackQualityLevels,
   getEffectiveQualityLevel,
   getHighestKnownQualityLabel,
   getHighestKnownQualityLevel,
@@ -21,6 +34,8 @@ import {
   PLUGIN_QUALITY_ORDER,
   QUALITY_LEVELS_DESC,
   toPluginQuality,
+  type PlaybackAudioQuality,
+  type QualityLevel,
 } from "./quality";
 
 describe("音质档位与映射", () => {
@@ -237,5 +252,211 @@ describe("音质参数格式化与文件大小提取", () => {
 
     expect(formatQualitySizeHint(track, "lossless")).toBe("30.0 MB");
     expect(formatQualitySizeHint(track, "jymaster")).toBeUndefined();
+  });
+});
+
+const menuTrack: Track = { id: "menu", source: "netease", title: "测试", artists: [], duration: 0 };
+const t = (key: string) => key;
+const decoded: PlaybackAudioQuality = {
+  codec: "opus",
+  container: "webm",
+  sampleRate: 48000,
+  channels: 2,
+  bitRate: 127600,
+  bitsPerSample: 0,
+};
+
+describe("曲目音质菜单", () => {
+  it("网易云只显示六个可比档位，专属环绕仍可解析和读取设置", () => {
+    expect(getTrackQualityLevels(menuTrack, "desc")).toEqual([
+      "jymaster",
+      "hi-res",
+      "lossless",
+      "hq",
+      "sq",
+      "lq",
+    ]);
+    for (const level of ["jyeffect", "sky", "vivid"] as const) {
+      expect(mapNeteaseLevelToQuality(level)).toBe(level);
+      expect(getEffectiveQualityLevel(level, "netease")).toBe(level);
+      expect(getTrackQualityLevels(menuTrack, "asc", level)).not.toContain(level);
+    }
+    expect(getTrackQualityLevels(null)).toEqual([]);
+  });
+
+  it("QQ 和酷狗各用独立档位，稀疏目录保留未知档位", () => {
+    const qq = { ...menuTrack, source: "qqmusic", qualitySizes: { hq: 123, "hi-res": 0 } } as const;
+    expect(getTrackQualityLevels(qq)).toEqual(["lq", "sq", "hq", "lossless"]);
+    expect(getTrackQualityLevels(qq, "asc", "hi-res")).toContain("hi-res");
+    expect(getTrackQualityLevels({ ...menuTrack, source: "kugou" })).toEqual([
+      "lq",
+      "hq",
+      "lossless",
+      "hi-res",
+    ]);
+    expect(getTrackQualityLevels({ ...menuTrack, availableMaster: false })).not.toContain(
+      "jymaster",
+    );
+  });
+
+  it("实播、下载与缓存同档可并存，其他档位各自显示", () => {
+    const files = {
+      downloaded: new Set<QualityLevel>(["hq", "sq"]),
+      cached: new Set<QualityLevel>(["hq", "lq"]),
+    };
+    const loaded = { level: "hq" as const, quality: { ...decoded, level: "lq" as const } };
+    expect(getQualityMenuRow(menuTrack, "hq", loaded, files, t)).toMatchObject({
+      badges: ["playing", "downloaded", "cached"],
+      details: expect.stringContaining("48.0 kHz"),
+    });
+    expect(getQualityMenuRow(menuTrack, "sq", loaded, files, t).badges).toEqual(["downloaded"]);
+    expect(getQualityMenuRow(menuTrack, "lq", loaded, files, t).badges).toEqual(["cached"]);
+    expect(getQualityMenuRow(menuTrack, "lossless", { level: null }, files, t).badges).toEqual([]);
+  });
+
+  it("YTM 的选流偏好独立于已加载规格及本地文件徽标", () => {
+    const track = {
+      ...menuTrack,
+      source: "ytmusic",
+      qualitySizes: { hq: 0, sq: 42 },
+      qualitySpecs: { sq: decoded },
+    } as const;
+    const files = {
+      downloaded: new Set<QualityLevel>(["sq"]),
+      cached: new Set<QualityLevel>(["sq"]),
+    };
+    expect(getTrackQualityLevels(track, "desc")).toEqual(["hq", "sq", "lq"]);
+    expect(getQualityMenuRow(track, "sq", { level: "sq", quality: decoded }, files, t)).toEqual({
+      badges: [],
+    });
+    const fromTrack = { ...decoded, container: undefined, bitRate: 0 };
+    const fromDetail = { ...decoded, codec: "unknown", sampleRate: 0 };
+    const loadedQuality = getLoadedAudioQuality(fromTrack, fromDetail);
+    expect(loadedQuality).toEqual({ ...decoded, level: undefined });
+    expect(getPlaybackQualityLabel("ytmusic", loadedQuality, "hq")).toBe("OPUS");
+    expect(getPlaybackQualityLabel("ytmusic", undefined, "hq")).toBeUndefined();
+    expect(getPlaybackQualityLabel("ytmusic", { ...decoded, codec: "unknown" }, null)).toBe("WEBM");
+    expect(getAudioQualityFields(decoded, t)).toEqual([
+      { key: "codec", value: "OPUS" },
+      { key: "container", value: "WEBM" },
+      { key: "sampleRate", value: "48.0 kHz" },
+      { key: "bitRate", value: "128 kbps" },
+      { key: "channels", value: "quality.stereo · 2" },
+    ]);
+    expect(
+      getAudioQualityFields({ ...decoded, container: undefined, bitRate: 0 }, t).map(
+        ({ key }) => key,
+      ),
+    ).toEqual(["codec", "sampleRate", "channels"]);
+  });
+});
+
+vi.mock("@/services/download/resolver", () => ({ initDownloadResolver: () => () => {} }));
+vi.mock("@/stores/settings", () => ({
+  useSettingsStore: () => ({ system: { cache: { songCache: { enabled: true } } } }),
+}));
+
+describe("音质文件状态", () => {
+  it("打开时校验 DB 实得档位，重新打开时拒绝未验证的文件", async () => {
+    setActivePinia(createPinia());
+    const scope = effectScope();
+    const open = ref(false);
+    const task: DownloadTask = {
+      taskId: "done",
+      track: menuTrack,
+      qualityLevel: "hi-res",
+      resolvedQualityLevel: "hq",
+      status: "done",
+      createdAt: 0,
+      received: 42,
+      total: 42,
+      filePath: "song.mp3",
+    };
+    const lookup = vi.fn<Window["api"]["download"]["lookup"]>();
+    lookup.mockResolvedValueOnce({
+      filePath: "song.mp3",
+      fileSize: 42,
+      resolvedQualityLevel: "hq",
+    });
+    lookup.mockResolvedValue({ filePath: "legacy.mp3", fileSize: 42 });
+    vi.stubGlobal("api", {
+      download: {
+        list: async () => [task],
+        lookup,
+        onState: () => () => {},
+        onProgress: () => () => {},
+      },
+    });
+    try {
+      const levels = scope.run(() =>
+        useDownloadedQualityLevels(ref(menuTrack), open, ref(["hi-res", "hq"])),
+      )!;
+      expect(lookup).not.toHaveBeenCalled();
+      open.value = true;
+      await vi.waitFor(() => expect([...levels.value]).toEqual(["hq"]));
+      expect(lookup).toHaveBeenCalledExactlyOnceWith({
+        source: "netease",
+        id: "menu",
+        qualityLevel: "hq",
+      });
+      const store = useDownloadStore();
+      store.historyTasks = [
+        ...store.historyTasks,
+        { ...task, taskId: "unrelated", track: { ...menuTrack, id: "102" } },
+      ];
+      await nextTick();
+      expect(lookup).toHaveBeenCalledTimes(1);
+      open.value = false;
+      await nextTick();
+      expect(levels.value.size).toBe(0);
+      open.value = true;
+      await vi.waitFor(() => expect(lookup).toHaveBeenCalledTimes(2));
+      expect(levels.value.size).toBe(0);
+    } finally {
+      scope.stop();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("缓存使用验证键，忽略换曲后的迟到命中和 YTM 偏好键", async () => {
+    const scope = effectScope();
+    const current = ref<Track | null>(null);
+    let hit!: (path: string) => void;
+    const lookup = vi.fn((key: string) =>
+      key === "verified:o:netease:menu:hq"
+        ? new Promise((resolve) => {
+            hit = resolve;
+          })
+        : Promise.resolve(key === "verified:o:kugou:hash:album-audio:lq" ? "exact.bin" : null),
+    );
+    vi.stubGlobal("api", { cache: { song: { lookup } } });
+    try {
+      const levels = scope.run(() =>
+        useCachedQualityLevels(current, ref(true), ref(["hq", "lq"])),
+      )!;
+      expect(lookup).not.toHaveBeenCalled();
+      current.value = menuTrack;
+      await nextTick();
+      expect(lookup.mock.calls).toEqual([
+        ["verified:o:netease:menu:hq"],
+        ["verified:o:netease:menu:lq"],
+      ]);
+      current.value = { ...menuTrack, title: "目录标题更新" };
+      await nextTick();
+      expect(lookup).toHaveBeenCalledTimes(2);
+      current.value = { ...menuTrack, source: "kugou", id: "hash", extId: "album-audio" };
+      await vi.waitFor(() => expect([...levels.value]).toEqual(["lq"]));
+      hit("stale.bin");
+      await nextTick();
+      expect([...levels.value]).toEqual(["lq"]);
+      expect(lookup).toHaveBeenCalledWith("verified:o:kugou:hash:album-audio:lq");
+      current.value = { ...menuTrack, source: "ytmusic" };
+      await nextTick();
+      expect(levels.value.size).toBe(0);
+      expect(lookup).toHaveBeenCalledTimes(4);
+    } finally {
+      scope.stop();
+      vi.unstubAllGlobals();
+    }
   });
 });

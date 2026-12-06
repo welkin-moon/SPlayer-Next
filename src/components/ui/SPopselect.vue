@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import type { SSelectOption } from "./SSelect.vue";
+import type { QualityBadge } from "@/utils/quality";
 import { usePopupZIndex } from "@/composables/useZIndex";
+
+export interface SPopselectOption extends SSelectOption {
+  /** 当前选项已确认的播放与文件状态 */
+  badges?: QualityBadge[];
+}
 
 export interface SPopselectProps {
   modelValue?: string | number | boolean;
-  options?: SSelectOption[];
+  options?: SPopselectOption[];
   disabled?: boolean;
   /** 弹出位置 */
   side?: "top" | "right" | "bottom" | "left";
@@ -87,7 +93,7 @@ const handleChange = (val: string): void => {
             :title="opt.label"
             :class="[
               'relative flex items-center min-h-8 px-2.5 pr-7 rounded-md cursor-pointer outline-none focus-visible:outline-none transition-colors duration-200',
-              opt.specs ? 'py-1.5' : 'h-8',
+              opt.specs || opt.badges?.length ? 'py-1.5' : 'h-8',
               cover ? 'data-[highlighted]:bg-white/10' : 'data-[highlighted]:bg-on-surface/8',
               opt.value === modelValue
                 ? cover
@@ -101,6 +107,26 @@ const handleChange = (val: string): void => {
             <SelectItemText class="min-w-0 flex-1">
               <span class="flex flex-col gap-0.5 min-w-0">
                 <span class="truncate">{{ opt.label }}</span>
+                <span v-if="opt.badges?.length" class="flex flex-wrap gap-x-2 gap-y-0.5">
+                  <span
+                    v-for="badge in opt.badges"
+                    :key="badge"
+                    class="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] leading-tight opacity-80"
+                  >
+                    <IconLucideVolume2
+                      v-if="badge === 'playing'"
+                      class="size-3"
+                      aria-hidden="true"
+                    />
+                    <IconLucideDownload
+                      v-else-if="badge === 'downloaded'"
+                      class="size-3"
+                      aria-hidden="true"
+                    />
+                    <IconLucideDatabase v-else class="size-3" aria-hidden="true" />
+                    {{ $t("quality.badge." + badge) }}
+                  </span>
+                </span>
                 <span
                   v-if="opt.specs"
                   class="text-[11px] leading-tight tabular-nums truncate"
@@ -117,13 +143,7 @@ const handleChange = (val: string): void => {
             >
               {{ opt.hint }}
             </span>
-            <IconLucideDownload
-              v-if="opt.downloaded"
-              class="size-3 shrink-0 ml-2"
-              :class="cover ? 'text-cover/70' : 'text-on-surface-variant/75'"
-              :title="opt.label"
-            />
-            <SelectItemIndicator class="absolute right-2">
+            <SelectItemIndicator v-if="!opt.badges?.includes('playing')" class="absolute right-2">
               <IconLucideCheck class="size-3.5" :class="cover ? 'text-cover' : 'text-primary'" />
             </SelectItemIndicator>
           </SelectItem>

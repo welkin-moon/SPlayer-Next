@@ -642,6 +642,12 @@
   },
   "quality": {
     "actualPlayback": "当前播放",
+    "badge": {
+      "playing": "当前播放",
+      "downloaded": "已下载",
+      "cached": "已缓存"
+    },
+    "container": "封装格式",
     "catalogHighest": "已知最高档位 {quality}",
     "selectionPreference": "HQ、SQ 和 LQ 为选流偏好，编码和码率由实际音源决定",
     "outputInfo": "输出信息",

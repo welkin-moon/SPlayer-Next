@@ -1,12 +1,10 @@
 import type { Ref } from "vue";
 import type { PlaybackContext, Track } from "@shared/types/player";
 import {
-  formatBitDepth,
-  formatBitRate,
-  formatQualitySizeHint,
-  formatSampleRate,
-  getAvailableQualityLevels,
-  getQualityLevel,
+  getAudioQualityFields,
+  getLoadedAudioQuality,
+  getQualityMenuRow,
+  getTrackQualityLevels,
   QUALITY_LABELS,
   type QualityLevel,
 } from "@/utils/quality";
@@ -19,7 +17,11 @@ import { isPlatform } from "@shared/types/platform";
 import { isLanClient } from "@/lan/client";
 import { usePluginsStore } from "@/stores/plugins";
 import { useStatusStore } from "@/stores/status";
-import { useDownloadedQualityLevels, useDownloadStore } from "@/stores/download";
+import {
+  useCachedQualityLevels,
+  useDownloadedQualityLevels,
+  useDownloadStore,
+} from "@/stores/download";
 import { useCopyText } from "@/composables/useCopyText";
 import { toast } from "@/composables/useToast";
 import { buildDownloadQualityItems } from "@/composables/useDownload";
@@ -83,8 +85,27 @@ export const useTrackMenu = (
   const plugins = usePluginsStore();
   const menuOpen = ref(false);
   const download = useDownloadStore();
-  const downloadedLevels = useDownloadedQualityLevels(track, menuOpen);
   const media = useMediaStore();
+  const qualityTrack = computed(() => {
+    const current = track.value;
+    return current && isPlatform(current.source) && !current.cloud && !isLanClient()
+      ? current
+      : null;
+  });
+  const loaded = computed(() => {
+    if (!status.currentSource || !isSameTrackIdentity(media.track, qualityTrack.value)) {
+      return { level: null };
+    }
+    return {
+      level: status.resolvedQualityLevel,
+      quality: getLoadedAudioQuality(media.track?.quality, media.detail?.quality),
+    };
+  });
+  const qualityLevels = computed(() =>
+    getTrackQualityLevels(qualityTrack.value, "desc", loaded.value.level),
+  );
+  const downloaded = useDownloadedQualityLevels(qualityTrack, menuOpen, qualityLevels);
+  const cached = useCachedQualityLevels(qualityTrack, menuOpen, qualityLevels);
   const { copy } = useCopyText();
   const isPlaylist = options.collectionType === "playlist";
   const isCloudView = options.collectionType === "cloud";
@@ -92,7 +113,19 @@ export const useTrackMenu = (
   const canRemove = options.canRemove !== false;
   // 菜单项
   const items = computed<DropdownMenuItem[]>(() => {
+    const current = qualityTrack.value;
     const source = track.value?.source;
+    const isYTMusic = current?.source === "ytmusic";
+    const showLoadedSummary =
+      isYTMusic || Boolean(loaded.value.level && !qualityLevels.value.includes(loaded.value.level));
+    const playbackSummary = showLoadedSummary
+      ? isYTMusic
+        ? getAudioQualityFields(loaded.value.quality, t)
+            .map(({ value }) => value)
+            .join(" · ")
+        : loaded.value.level && QUALITY_LABELS[loaded.value.level]
+      : undefined;
+    const downloadLevels = getTrackQualityLevels(track.value, "desc", loaded.value.level);
     const isLocal = source === "local";
     const isCue = !!track.value?.cuePath;
     const showCloudRemove = isCloudView && track.value?.cloud === true;
@@ -104,41 +137,21 @@ export const useTrackMenu = (
         key: "playQuality",
         label: t("songList.context.playQuality"),
         icon: markRaw(IconPlay),
-        show: !!track.value && isPlatform(source) && !track.value.cloud && !isLanClient(),
-
-        // 菜单初始化时 track 仍可能为空；不得令搜索结果列表因提前取 id 而崩溃。
-        children: track.value
-          ? getAvailableQualityLevels(source, "desc").map((level) => {
-              const current = track.value!;
-              const playing = status.currentSource && isSameTrackIdentity(media.track, current);
-              const active =
-                playing && source !== "ytmusic"
-                  ? (media.track?.quality ?? media.detail?.quality)
-                  : undefined;
-              const spec =
-                active && getQualityLevel(active) === level
-                  ? active
-                  : current.qualitySpecs?.[level];
-              const details = spec
-                ? [
-                    spec.codec && spec.codec !== "unknown" ? spec.codec.toUpperCase() : "",
-                    spec.sampleRate > 0 ? formatSampleRate(spec.sampleRate) : "",
-                    spec.bitsPerSample > 0 ? formatBitDepth(spec.bitsPerSample) : "",
-                    spec.bitRate > 0 ? formatBitRate(spec.bitRate) : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")
-                : "";
-              const hint = formatQualitySizeHint(current, level);
-              const downloaded = downloadedLevels.value.has(level);
-              return {
-                key: "playQuality:" + level,
-                label: QUALITY_LABELS[level],
-                ...(hint ? { hint } : {}),
-                ...(details ? { details } : {}),
-                ...(downloaded ? { downloaded: true } : {}),
-              };
-            })
+        show: !!current,
+        submenuNote: isYTMusic ? t("quality.selectionPreference") : undefined,
+        submenuPlayback: playbackSummary || undefined,
+        children: current
+          ? qualityLevels.value.map((level) => ({
+              key: "playQuality:" + level,
+              label: QUALITY_LABELS[level],
+              ...getQualityMenuRow(
+                current,
+                level,
+                loaded.value,
+                { downloaded: downloaded.value, cached: cached.value },
+                t,
+              ),
+            }))
           : [],
       },
       {
@@ -190,7 +203,16 @@ export const useTrackMenu = (
           source !== "plugin" &&
           !!options.onDownload &&
           settings.system.download.enabled,
-        children: buildDownloadQualityItems(t("download.qualityDefault"), "download:", track.value),
+        children: buildDownloadQualityItems(
+          t("download.qualityDefault"),
+          "download:",
+          track.value,
+        ).filter(
+          (item) =>
+            !isPlatform(source) ||
+            item.key === "download:" ||
+            downloadLevels.includes(item.key.slice("download:".length) as QualityLevel),
+        ),
       },
       {
         key: "removeFromCollection",
@@ -289,7 +311,7 @@ export const useTrackMenu = (
     // 本次按指定音质播放：与普通播放/下载相互独立，不改全局默认音质。
     if (key.startsWith("playQuality:")) {
       const selected = key.slice("playQuality:".length) as QualityLevel;
-      if (!getAvailableQualityLevels(current.source).includes(selected)) return;
+      if (!qualityLevels.value.includes(selected)) return;
       await player.playAtQuality(current, selected, options.playbackContext?.value);
       return;
     }

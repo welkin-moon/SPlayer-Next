@@ -642,6 +642,12 @@
   },
   "quality": {
     "actualPlayback": "Current playback",
+    "badge": {
+      "playing": "Playing",
+      "downloaded": "Downloaded",
+      "cached": "Cached"
+    },
+    "container": "Container",
     "catalogHighest": "Highest known tier: {quality}",
     "selectionPreference": "HQ, SQ and LQ are stream preferences. Codec and bitrate depend on the loaded stream.",
     "outputInfo": "Output Information",

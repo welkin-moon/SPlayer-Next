@@ -182,6 +182,29 @@ export const getAvailableQualityLevels = (
 };
 
 /**
+ * 按曲目已知的可用性生成菜单档位，保留目录未给出结论的档位
+ * @param track - 当前曲目
+ * @param order - 排序方向
+ * @param loadedLevel - 当前已加载的音质档位
+ * @returns 曲目菜单使用的档位序列
+ */
+export const getTrackQualityLevels = (
+  track: Track | null | undefined,
+  order: "asc" | "desc" = "asc",
+  loadedLevel?: QualityLevel | null,
+): readonly QualityLevel[] => {
+  if (!track) return [];
+  const levels = getAvailableQualityLevels(track.source, order);
+  if (track.source === "ytmusic") return levels;
+  return levels.filter((level) => {
+    if (level === "jyeffect" || level === "sky" || level === "vivid") return false;
+    if (level === loadedLevel || track.qualitySpecs?.[level]) return true;
+    if (level === "jymaster" && track.availableMaster !== undefined) return track.availableMaster;
+    return track.qualitySizes?.[level] !== 0;
+  });
+};
+
+/**
  * 计算全局音质偏好在指定音源下的生效选中档位
  * @param level - 全局音质偏好
  * @param source - 当前曲目来源
@@ -224,8 +247,36 @@ export const getQualityLevel = (quality: AudioQuality | undefined): QualityLevel
 export const getQualityLabel = (quality: AudioQuality | undefined): string =>
   QUALITY_LABELS[getQualityLevel(quality)];
 
+/** 音源提供的解码信息，可带有实际容器 */
+export type PlaybackAudioQuality = AudioQuality & { container?: string };
+
 /**
- * 格式化已加载音源的徽标，YTM 用实际编码显示
+ * 合并同一次加载上报的曲目及解码规格，使用已知值补齐缺失字段
+ * @param trackQuality - 已加载曲目的音质字段
+ * @param detailQuality - 播放器返回的解码规格
+ * @returns 当前音源的音质信息
+ */
+export const getLoadedAudioQuality = (
+  trackQuality: PlaybackAudioQuality | undefined,
+  detailQuality: PlaybackAudioQuality | undefined,
+): PlaybackAudioQuality | undefined => {
+  if (!detailQuality || !trackQuality) return detailQuality ?? trackQuality;
+  return {
+    level: trackQuality.level ?? detailQuality.level,
+    codec:
+      detailQuality.codec && detailQuality.codec !== "unknown"
+        ? detailQuality.codec
+        : trackQuality.codec,
+    container: detailQuality.container || trackQuality.container,
+    sampleRate: detailQuality.sampleRate || trackQuality.sampleRate,
+    channels: detailQuality.channels || trackQuality.channels,
+    bitsPerSample: detailQuality.bitsPerSample || trackQuality.bitsPerSample,
+    bitRate: detailQuality.bitRate > 0 ? detailQuality.bitRate : trackQuality.bitRate,
+  };
+};
+
+/**
+ * 格式化已加载音源的徽标，YTM 用实际编码或容器显示
  * @param source - 曲目来源
  * @param quality - 已加载音源的解码信息
  * @param level - 已加载音源的实际档位
@@ -233,11 +284,12 @@ export const getQualityLabel = (quality: AudioQuality | undefined): string =>
  */
 export const getPlaybackQualityLabel = (
   source: TrackSource | undefined,
-  quality: AudioQuality | undefined,
+  quality: PlaybackAudioQuality | undefined,
   level: QualityLevel | null,
 ): string | undefined => {
   if (source === "ytmusic") {
-    return quality?.codec && quality.codec !== "unknown" ? quality.codec.toUpperCase() : undefined;
+    const fields = getAudioQualityFields(quality, (key) => key);
+    return fields.find(({ key }) => key === "codec" || key === "container")?.value;
   }
   return level ? QUALITY_LABELS[level] : undefined;
 };
@@ -308,6 +360,64 @@ export const formatChannels = (
   if (channelCount === 1) return `${t("quality.mono")} · 1`;
   if (channelCount === 2) return `${t("quality.stereo")} · 2`;
   return `${t("quality.multiChannel")} · ${channelCount}`;
+};
+
+/**
+ * 提取真实可用的音频规格，忽略未上报的参数
+ * @param quality - 曲目目录规格或已解码的音质信息
+ * @param t - 翻译函数，用于显示声道
+ * @returns 字段名及格式化后的值
+ */
+export const getAudioQualityFields = (
+  quality: PlaybackAudioQuality | undefined,
+  t: (key: string) => string,
+) => {
+  if (!quality) return [];
+  const codec = quality.codec?.trim().toUpperCase();
+  const container = quality.container?.trim().toUpperCase();
+  return [
+    { key: "codec", value: codec && codec !== "UNKNOWN" ? codec : "--" },
+    { key: "container", value: container && container !== "UNKNOWN" ? container : "--" },
+    { key: "sampleRate", value: formatSampleRate(quality.sampleRate) },
+    { key: "bitDepth", value: formatBitDepth(quality.bitsPerSample) },
+    { key: "bitRate", value: formatBitRate(quality.bitRate) },
+    { key: "channels", value: formatChannels(quality.channels, t) },
+  ].filter(({ value }) => value !== "--");
+};
+
+/** 同一档位可同时具备的播放与文件状态 */
+export type QualityBadge = "playing" | "downloaded" | "cached";
+
+/**
+ * 生成该档位的菜单规格和徽标，选流偏好不绑定到实际文件
+ * @param track - 菜单曲目
+ * @param level - 菜单档位
+ * @param loaded - 当前实际加载的档位及解码信息
+ * @param files - 已验证的下载和缓存档位
+ * @param t - 翻译函数
+ * @returns 菜单项的规格、体积和状态
+ */
+export const getQualityMenuRow = (
+  track: Track,
+  level: QualityLevel,
+  loaded: { level: QualityLevel | null; quality?: PlaybackAudioQuality },
+  files: { downloaded: ReadonlySet<QualityLevel>; cached: ReadonlySet<QualityLevel> },
+  t: (key: string) => string,
+) => {
+  const badges: QualityBadge[] = [];
+  if (track.source === "ytmusic") return { badges };
+  const playing = loaded.level === level;
+  if (playing) badges.push("playing");
+  if (files.downloaded.has(level)) badges.push("downloaded");
+  if (files.cached.has(level)) badges.push("cached");
+  const spec = playing ? loaded.quality : track.qualitySpecs?.[level];
+  return {
+    badges,
+    details: getAudioQualityFields(spec, t)
+      .map(({ value }) => value)
+      .join(" · "),
+    hint: formatQualitySizeHint(track, level),
+  };
 };
 
 /**

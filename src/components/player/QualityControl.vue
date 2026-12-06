@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import type { SSelectOption } from "@/components/ui/SSelect.vue";
+import type { SPopselectOption } from "@/components/ui/SPopselect.vue";
 import {
-  formatBitDepth,
-  formatBitRate,
-  formatQualitySizeHint,
-  formatSampleRate,
-  getAvailableQualityLevels,
+  getAudioQualityFields,
+  getLoadedAudioQuality,
+  getQualityMenuRow,
   getPlaybackQualityLabel,
   getHighestKnownQualityLabel,
-  getQualityLevel,
+  getTrackQualityLevels,
   type QualityLevel,
 } from "@/utils/quality";
 import { useMediaStore } from "@/stores/media";
-import { useDownloadedQualityLevels } from "@/stores/download";
+import { useCachedQualityLevels, useDownloadedQualityLevels } from "@/stores/download";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import * as player from "@/core/player";
@@ -25,58 +23,55 @@ const media = useMediaStore();
 const settings = useSettingsStore();
 const status = useStatusStore();
 
-/** 下拉框是否展开，展开时禁用悬浮音质卡片避免重叠 */
 const selectOpen = ref(false);
-const downloadedLevels = useDownloadedQualityLevels(toRef(media, "track"), selectOpen);
-
-/** 是否支持切换在线音质 */
-const canSwitchQuality = computed(() => isPlatform(media.track?.source) && !media.track?.cloud);
-
-/** 已加载音源的解码信息独立于目录和选流偏好 */
-const quality = computed(() =>
-  status.currentSource ? (media.track?.quality ?? media.detail?.quality) : undefined,
-);
-const isYTMusic = computed(() => media.track?.source === "ytmusic");
-const qualityLabel = computed(
-  () =>
-    getPlaybackQualityLabel(media.track?.source, quality.value, status.resolvedQualityLevel) ??
-    "--",
+const track = toRef(media, "track");
+const canSwitchQuality = computed(() => isPlatform(track.value?.source) && !track.value?.cloud);
+const isYTMusic = computed(() => track.value?.source === "ytmusic");
+const loaded = computed(() => ({
+  level: status.currentSource ? status.resolvedQualityLevel : null,
+  quality: status.currentSource
+    ? getLoadedAudioQuality(track.value?.quality, media.detail?.quality)
+    : undefined,
+}));
+const qualityLevels = computed(() => getTrackQualityLevels(track.value, "asc", loaded.value.level));
+const downloaded = useDownloadedQualityLevels(track, selectOpen, qualityLevels);
+const cached = useCachedQualityLevels(track, selectOpen, qualityLevels);
+const qualityLabel = computed(() =>
+  getPlaybackQualityLabel(track.value?.source, loaded.value.quality, loaded.value.level),
 );
 const catalogLabel = computed(() =>
-  isYTMusic.value ? undefined : getHighestKnownQualityLabel(media.track),
+  isYTMusic.value ? undefined : getHighestKnownQualityLabel(track.value),
 );
 const activeSongLevel = computed(
   () =>
-    (isYTMusic.value ? status.sourceQualityPreference : status.resolvedQualityLevel) ?? undefined,
+    (isYTMusic.value && status.currentSource
+      ? status.sourceQualityPreference
+      : loaded.value.level) ?? undefined,
 );
-
-/** 音质菜单仅显示目录或播放引擎真实已知的规格，不猜测未公开的位深和体积。 */
-const qualityOptions = computed<SSelectOption[]>(() =>
-  getAvailableQualityLevels(media.track?.source, "asc").map((level) => {
-    const hint = formatQualitySizeHint(media.track, level);
-    const active = isYTMusic.value ? undefined : quality.value;
-    const spec =
-      active && getQualityLevel(active) === level ? active : media.track?.qualitySpecs?.[level];
-    const specs = spec
-      ? [
-          spec.codec && spec.codec !== "unknown" ? spec.codec.toUpperCase() : "",
-          spec.sampleRate > 0 ? formatSampleRate(spec.sampleRate) : "",
-          spec.bitsPerSample > 0 ? formatBitDepth(spec.bitsPerSample) : "",
-          spec.bitRate > 0 ? formatBitRate(spec.bitRate) : "",
-        ]
-          .filter(Boolean)
-          .join(" · ")
-      : "";
-    const downloaded = downloadedLevels.value.has(level);
-    return {
-      value: level,
-      label: t(`settings.songLevel.${level}`),
-      ...(hint ? { hint } : {}),
-      ...(specs ? { specs } : {}),
-      ...(downloaded ? { downloaded: true } : {}),
-    };
-  }),
-);
+const playbackSummary = computed(() => {
+  if (isYTMusic.value) {
+    return getAudioQualityFields(loaded.value.quality, t)
+      .map(({ value }) => value)
+      .join(" · ");
+  }
+  if (loaded.value.level && !qualityLevels.value.includes(loaded.value.level))
+    return qualityLabel.value;
+  return undefined;
+});
+const qualityOptions = computed<SPopselectOption[]>(() => {
+  const current = track.value;
+  if (!current) return [];
+  return qualityLevels.value.map((level) => {
+    const { details, ...row } = getQualityMenuRow(
+      current,
+      level,
+      loaded.value,
+      { downloaded: downloaded.value, cached: cached.value },
+      t,
+    );
+    return { value: level, label: t("settings.songLevel." + level), specs: details, ...row };
+  });
+});
 
 const chipBase =
   "inline-flex min-w-9 shrink-0 items-center justify-center px-2 py-1 leading-none rounded-md border border-solid text-xs";
@@ -87,9 +82,9 @@ const chipBase =
  */
 const onQualityChange = async (value: string | number | boolean): Promise<void> => {
   const level = value as QualityLevel;
-  if (!getAvailableQualityLevels(media.track?.source).includes(level)) return;
-  const loaded = await player.reloadCurrentTrack(undefined, undefined, undefined, false, level);
-  if (loaded) {
+  if (!qualityLevels.value.includes(level)) return;
+  const reloaded = await player.reloadCurrentTrack(undefined, undefined, undefined, false, level);
+  if (reloaded) {
     settings.player.songLevel = level;
     status.temporaryQualityLevel = null;
   }
@@ -104,10 +99,16 @@ const openAudioInfo = (): void => {
 <template>
   <QualityInfoPopover
     v-if="canSwitchQuality && media.track"
-    :quality="quality"
+    :quality="loaded.quality"
     :track="status.currentSource ? media.track : null"
     :cover="cover"
-    :note="catalogLabel ? t('quality.catalogHighest', { quality: catalogLabel }) : undefined"
+    :note="
+      isYTMusic
+        ? t('quality.selectionPreference')
+        : catalogLabel
+          ? t('quality.catalogHighest', { quality: catalogLabel })
+          : undefined
+    "
     :disabled="selectOpen"
   >
     <SPopselect
@@ -147,6 +148,10 @@ const openAudioInfo = (): void => {
             </button>
           </div>
           {{ isYTMusic ? t("quality.selectionPreference") : t("settings.songLevel.switchHint") }}
+          <div v-if="playbackSummary" class="mt-1 flex items-start gap-1.5 tabular-nums">
+            <IconLucideVolume2 class="size-3.5 shrink-0" aria-hidden="true" />
+            <span>{{ t("quality.actualPlayback") }} · {{ playbackSummary }}</span>
+          </div>
           <div v-if="catalogLabel">
             {{ t("quality.catalogHighest", { quality: catalogLabel }) }}
           </div>
@@ -162,14 +167,14 @@ const openAudioInfo = (): void => {
               : 'border-on-surface-variant/30 text-on-surface-variant hover:border-on-surface-variant/60',
           ]"
         >
-          {{ qualityLabel }}
+          {{ qualityLabel ?? "--" }}
         </span>
       </template>
     </SPopselect>
   </QualityInfoPopover>
   <QualityInfoPopover
     v-else-if="media.track"
-    :quality="quality"
+    :quality="loaded.quality"
     :track="media.track"
     :cover="cover"
     :note="t('settings.songLevel.unsupportedHint')"
@@ -185,7 +190,7 @@ const openAudioInfo = (): void => {
       ]"
       @click="openAudioInfo"
     >
-      {{ qualityLabel }}
+      {{ qualityLabel ?? "--" }}
     </button>
   </QualityInfoPopover>
 </template>
