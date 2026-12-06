@@ -204,9 +204,30 @@ export const fetchWithYTMusicProxy = async (
 ): Promise<Response> => {
   const route = resolveYTMusicProxyRoute();
   if (!route.ok) {
-    throw new Error(`Invalid YouTube Music proxy configuration: ${route.error}`);
+    throw new Error("Invalid YouTube Music proxy configuration");
   }
-  return fetchViaPool(input, init, route.url, route.dedicated ? ytmusicPool : globalPool);
+  try {
+    return await fetchViaPool(input, init, route.url, route.dedicated ? ytmusicPool : globalPool);
+  } catch (error) {
+    const signal = init?.signal;
+    const underlying = error instanceof Error ? (error.cause ?? error) : undefined;
+    const code = (underlying as { code?: unknown } | undefined)?.code;
+    const safeCode =
+      typeof code === "string" && /^[A-Z][A-Z0-9_]{1,40}$/.test(code) ? code : undefined;
+    const timeout =
+      (error instanceof Error && error.name === "TimeoutError") ||
+      (signal?.reason instanceof Error && signal.reason.name === "TimeoutError") ||
+      safeCode === "ETIMEDOUT" ||
+      /^UND_ERR_(CONNECT|HEADERS|BODY)_TIMEOUT$/.test(safeCode ?? "");
+    if (signal?.aborted && !timeout) signal.throwIfAborted();
+    const mode = route.dedicated ? "dedicated" : "follow";
+    const protocol = route.url ? new URL(route.url).protocol.slice(0, -1) : "direct";
+    const message = `YTMusic fetch ${timeout ? "timeout" : "failed"} (${mode}/${protocol}, ${safeCode ?? "no-code"})`;
+    systemLog.warn(`[proxy] ${message}`);
+    const failure = new Error(message);
+    if (timeout) failure.name = "TimeoutError";
+    throw failure;
+  }
 };
 
 /** 让全局 fetch 跟随代理设置；从未配置代理时不加载网络库 */
@@ -275,8 +296,7 @@ export const testYTMusicProxy = async (): Promise<boolean> => {
       signal: AbortSignal.timeout(8000),
     });
     return res.ok || res.status === 204;
-  } catch (err) {
-    systemLog.warn("[proxy] ytmusic proxy test failed", err);
+  } catch {
     return false;
   }
 };
