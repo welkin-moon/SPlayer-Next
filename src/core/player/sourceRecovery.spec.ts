@@ -8,6 +8,7 @@ const mocks = vi.hoisted(() => ({
   pause: vi.fn(),
   seek: vi.fn(),
   stop: vi.fn(),
+  getStatus: vi.fn(),
   toast: vi.fn(),
 }));
 
@@ -91,6 +92,7 @@ beforeEach(async () => {
         pause: mocks.pause,
         seek: mocks.seek,
         stop: mocks.stop,
+        getStatus: mocks.getStatus,
       },
       download: { lookup: async () => null },
       nowPlaying: { update: vi.fn() },
@@ -129,6 +131,65 @@ afterEach(() => {
 });
 
 describe("在线歌曲暂停后地址失效恢复", () => {
+  it("网易云音频在 18 秒内没有真实解码进度时重新取址并从原进度续播", async () => {
+    expect(await player.reloadCurrentTrack(true)).toBe(true);
+    const initialLoads = mocks.load.mock.calls.length;
+    player.confirmPlaybackProgress(resumePosition + 900, resumePosition);
+    mocks.getStatus.mockResolvedValue({
+      success: true,
+      data: { state: "playing", position: resumePosition + 900 },
+    });
+
+    await vi.advanceTimersByTimeAsync(17_000);
+    expect(await player.checkNetworkPlaybackStall()).toBe(false);
+    expect(mocks.load).toHaveBeenCalledTimes(initialLoads);
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(await player.checkNetworkPlaybackStall()).toBe(true);
+    expect(mocks.load).toHaveBeenCalledTimes(initialLoads + 1);
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      newUrl,
+      expect.objectContaining({
+        autoPlay: true,
+        startPosition: resumePosition + 900,
+      }),
+    );
+    expect(status.state).toBe("playing");
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it.each(["NETWORK_ERROR", "NETWORK_TIMEOUT"] as const)(
+    "网易云原生中途 %s 故障应重新获取 URL 而非直接停止",
+    async (error) => {
+      await player.play();
+      await events.handleEvent({
+        type: "sourceError",
+        data: {
+          error,
+          position: resumePosition,
+          generation: 1,
+          httpStatus: error === "NETWORK_ERROR" ? 502 : undefined,
+        },
+      });
+      expect(mocks.load).toHaveBeenLastCalledWith(
+        newUrl,
+        expect.objectContaining({ autoPlay: true, startPosition: resumePosition }),
+      );
+      expect(mocks.toast).not.toHaveBeenCalled();
+      expect(status.currentSource).toBe(newUrl);
+    },
+  );
+
+  it("暂停的网易云歌曲不会因为无播放进度而自动取址", async () => {
+    expect(await player.reloadCurrentTrack(true)).toBe(true);
+    player.confirmPlaybackProgress(resumePosition + 1000, resumePosition);
+    await player.pause();
+    const initialLoads = mocks.load.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await player.checkNetworkPlaybackStall()).toBe(false);
+    expect(mocks.load).toHaveBeenCalledTimes(initialLoads);
+  });
+
   it("暂停数小时后恢复，重新获取官方地址并从原进度续播当前歌曲", async () => {
     await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000);
     expect(playback.getCurrentTime()).toBe(resumePosition);

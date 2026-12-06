@@ -112,6 +112,11 @@ let consecutiveFailures = 0;
 const MAX_CONSECUTIVE_FAILURES = 5;
 /** 失败后跳下一首的节流延迟（毫秒） */
 const SKIP_ON_ERROR_DELAY_MS = 1000;
+/** 音源网络重连可能阻塞解码线程，不能一直等待底层 256 秒重连预算。 */
+const REMOTE_STALL_MS = 18_000;
+let lastNativeProgressAt = Date.now();
+let lastNativePosition = 0;
+let networkStallTimer: ReturnType<typeof setInterval> | null = null;
 
 /**
  * 单曲级失败兜底
@@ -574,6 +579,10 @@ let lastFailureGeneration: number | undefined;
  */
 export const confirmPlaybackProgress = (position: number, previousPosition: number): void => {
   if (position > previousPosition) consecutiveFailures = 0;
+  if (Math.abs(position - lastNativePosition) >= 100) {
+    lastNativePosition = position;
+    lastNativeProgressAt = Date.now();
+  }
   if (
     sourceRecovery?.token === trackToken &&
     sourceRecovery.succeeded &&
@@ -581,6 +590,50 @@ export const confirmPlaybackProgress = (position: number, previousPosition: numb
   ) {
     sourceRecovery = null;
   }
+};
+
+/** 连续无真实解码进度时重新取址续播，避免母带 Range 重连卡住数分钟。 */
+export const checkNetworkPlaybackStall = async (): Promise<boolean> => {
+  const status = useStatusStore();
+  const track = useMediaStore().track;
+  if (
+    track?.source !== "netease" ||
+    (activeSourceProvider !== "official" && activeSourceProvider !== "plugin") ||
+    status.state !== "playing" ||
+    status.trackLoading ||
+    seekTarget !== null ||
+    stoppedByUser ||
+    (status.duration > 0 && status.position >= status.duration - 2_000)
+  ) {
+    lastNativeProgressAt = Date.now();
+    return false;
+  }
+  // 隐藏主窗口不接收高频 position 推送，按需读取原生状态避免误判后台播放。
+  const token = trackToken;
+  const snapshot = await window.api.player.getStatus().catch(() => null);
+  if (
+    token !== trackToken ||
+    status.state !== "playing" ||
+    status.trackLoading ||
+    !snapshot?.success ||
+    !snapshot.data ||
+    snapshot.data.state !== "playing"
+  ) {
+    return false;
+  }
+  const position = snapshot.data.position;
+  if (Math.abs(position - lastNativePosition) >= 100) {
+    lastNativePosition = position;
+    lastNativeProgressAt = Date.now();
+    return false;
+  }
+  if (Date.now() - lastNativeProgressAt < REMOTE_STALL_MS) return false;
+  lastNativeProgressAt = Date.now();
+  console.warn("[player] NetEase audio read stalled; re-resolving track", {
+    position,
+    provider: activeSourceProvider,
+  });
+  return recoverFromSourceFailure({ error: ErrorCode.NETWORK_TIMEOUT, position });
 };
 
 /**
@@ -631,7 +684,10 @@ export const recoverFromSourceFailure = async (
   const canReload =
     brokenDiskSource ||
     canRefreshUrl(track, failure) ||
-    (track.source === "netease" && isSkippableError(error));
+    (track.source === "netease" &&
+      (isSkippableError(error) ||
+        error === ErrorCode.NETWORK_ERROR ||
+        error === ErrorCode.NETWORK_TIMEOUT));
   const position = failure.position;
   const progressed =
     failure.generation !== undefined &&
@@ -753,6 +809,8 @@ export const pause = async (): Promise<void> => {
 
 /** 作废在途加载和交接，防止迟到响应覆盖用户的新操作。 */
 export const invalidatePlaybackOperation = (): number => {
+  lastNativeProgressAt = Date.now();
+  lastNativePosition = 0;
   loadToken++;
   pendingLoad = undefined;
   useStatusStore().transitioning = false;
@@ -1693,6 +1751,11 @@ export const initPlayer = async (): Promise<void> => {
   // 先订阅事件，确保 load 触发播放后 position 事件能被接收
   if (unsubscribe) unsubscribe();
   unsubscribe = window.api.player.onEvent(handleEvent);
+  if (!networkStallTimer) {
+    networkStallTimer = setInterval(() => {
+      void checkNetworkPlaybackStall();
+    }, 3000);
+  }
   // 安装播放统计累加器
   installPlayStats();
   // 订阅主进程下发的歌词偏移变化
@@ -1758,6 +1821,8 @@ export const restoreLastTrack = async (): Promise<void> => {
 
 /** 清理事件订阅 */
 export const disposePlayer = (): void => {
+  if (networkStallTimer) clearInterval(networkStallTimer);
+  networkStallTimer = null;
   disposeNextTrackPreload();
   stopQueueIndexSync?.();
   stopQueueIndexSync = null;
