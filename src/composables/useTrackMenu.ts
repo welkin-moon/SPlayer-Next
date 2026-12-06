@@ -102,39 +102,45 @@ export const useTrackMenu = (
         label: t("songList.context.playQuality"),
         icon: markRaw(IconPlay),
         show: !!track.value && isPlatform(source) && !track.value.cloud && !isLanClient(),
-        children: getAvailableQualityLevels(source, "desc").map((level) => {
-          const current = track.value!;
-          const playing = media.track?.id === current.id && media.track.source === current.source;
-          const active = playing ? media.detail?.quality : undefined;
-          const spec =
-            active && getQualityLevel(active) === level ? active : current.qualitySpecs?.[level];
-          const details = spec
-            ? [
-                spec.codec && spec.codec !== "unknown" ? spec.codec.toUpperCase() : "",
-                spec.sampleRate > 0 ? formatSampleRate(spec.sampleRate) : "",
-                spec.bitsPerSample > 0 ? formatBitDepth(spec.bitsPerSample) : "",
-                spec.bitRate > 0 ? formatBitRate(spec.bitRate) : "",
-              ]
-                .filter(Boolean)
-                .join(" · ")
-            : "";
-          const hint = formatQualitySizeHint(current, level);
-          const downloaded = download.historyTasks.some(
-            (task) =>
-              task.status === "done" &&
-              !!task.filePath &&
-              task.track.source === current.source &&
-              task.track.id === current.id &&
-              task.qualityLevel === level,
-          );
-          return {
-            key: "playQuality:" + level,
-            label: QUALITY_LABELS[level],
-            ...(hint ? { hint } : {}),
-            ...(details ? { details } : {}),
-            ...(downloaded ? { downloaded: true } : {}),
-          };
-        }),
+        // 没有右键目标时仍会计算菜单项；避免空 track 导致整张搜索列表渲染崩溃。
+        children: track.value
+          ? getAvailableQualityLevels(source, "desc").map((level) => {
+              const current = track.value!;
+              const playing =
+                media.track?.id === current.id && media.track.source === current.source;
+              const active = playing ? media.detail?.quality : undefined;
+              const spec =
+                active && getQualityLevel(active) === level
+                  ? active
+                  : current.qualitySpecs?.[level];
+              const details = spec
+                ? [
+                    spec.codec && spec.codec !== "unknown" ? spec.codec.toUpperCase() : "",
+                    spec.sampleRate > 0 ? formatSampleRate(spec.sampleRate) : "",
+                    spec.bitsPerSample > 0 ? formatBitDepth(spec.bitsPerSample) : "",
+                    spec.bitRate > 0 ? formatBitRate(spec.bitRate) : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+                : "";
+              const hint = formatQualitySizeHint(current, level);
+              const downloaded = download.historyTasks.some(
+                (task) =>
+                  task.status === "done" &&
+                  !!task.filePath &&
+                  task.track.source === current.source &&
+                  task.track.id === current.id &&
+                  task.qualityLevel === level,
+              );
+              return {
+                key: "playQuality:" + level,
+                label: QUALITY_LABELS[level],
+                ...(hint ? { hint } : {}),
+                ...(details ? { details } : {}),
+                ...(downloaded ? { downloaded: true } : {}),
+              };
+            })
+          : [],
       },
       {
         key: "playNext",
