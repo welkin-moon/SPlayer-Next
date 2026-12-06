@@ -5,8 +5,9 @@ import { pipeline } from "node:stream/promises";
 import { acquireYTMusicTransfer } from "./transfer";
 import { fetchWithYTMusicProxy } from "@main/utils/proxy";
 import { coreLog } from "@main/utils/logger";
+import type { YTMPlaybackFormat } from "@shared/types/platform/ytmusic";
 import { YTM_CLIENTS } from "./config";
-import { isTrustedAudioStreamUrl } from "./stream";
+import { getYTMusicStreamExpiry, isTrustedAudioStreamUrl } from "./stream";
 import { onYTMusicSessionInvalidated } from "./session";
 import type { YTMClientId, YTMPreferContainer, YTMQualityLevel } from "./types";
 
@@ -20,13 +21,17 @@ const DEFAULT_CHUNK_PACE_MS = 25;
 const MAX_CHUNK_RETRIES = 2;
 const EXPIRY_BUFFER_MS = 60_000;
 const RELAY_CHUNK_BYTES = 1024 * 1024;
-const MIN_RELAY_CHUNK_BYTES = 64 * 1024;
+const RELAY_BLOCK_BYTES = 64 * 1024;
 const RELAY_CHUNK_TIMEOUT_MS = 12_000;
 
 interface StreamEntry {
   urls: string[];
   chunkSize: number;
   representation?: RelayRepresentation;
+  alignedRanges?: boolean;
+  bodyFailure?: RelayError;
+  itag?: number;
+  mimeType?: string;
   preferredUrl?: string;
   expiresAt?: number;
   contentLength?: number;
@@ -36,6 +41,8 @@ interface StreamEntry {
 
 export interface YTMusicStreamMeta {
   fallbacks: string[];
+  playbackFormat?: YTMPlaybackFormat;
+  mimeType?: string;
   contentLength?: number;
   expiresAt?: number;
   clientId?: YTMClientId;
@@ -88,6 +95,8 @@ export const rememberYTMusicStreamMeta = (
   }
   streamMetaCache.set(primaryUrl, {
     fallbacks: (meta.fallbacks ?? []).filter(isTrustedAudioStreamUrl),
+    playbackFormat: meta.playbackFormat,
+    mimeType: meta.mimeType,
     contentLength: meta.contentLength,
     expiresAt: meta.expiresAt,
     clientId: meta.clientId,
@@ -95,6 +104,20 @@ export const rememberYTMusicStreamMeta = (
     level: meta.level,
     preferContainer: meta.preferContainer,
   });
+};
+
+/**
+ * 查询指定歌曲的已解析媒体格式，确保返回值只对应此次选中的直链
+ * @param videoId - 当前歌曲 ID
+ * @param url - 已取址的媒体链接
+ * @returns 已登记的格式元数据
+ */
+export const getYTMusicPlaybackFormat = (
+  videoId: string,
+  url: string,
+): YTMPlaybackFormat | undefined => {
+  const meta = streamMetaCache.get(url);
+  return meta?.videoId === videoId ? meta.playbackFormat : undefined;
 };
 
 /**
@@ -229,11 +252,7 @@ export const fetchYTMusicDownloadStream = async (
   let refreshed = false;
 
   // 元数据被淘汰后仍能识别签名直链的过期时间
-  const signedExpiry = new URL(initialUrl).searchParams.get("expire");
-  const expiry = Math.min(
-    meta?.expiresAt ?? Infinity,
-    signedExpiry === null ? Infinity : Number(signedExpiry) * 1000,
-  );
+  const expiry = getYTMusicStreamExpiry(initialUrl, meta?.expiresAt);
   if ((!Number.isFinite(expiry) && expiry !== Infinity) || expiry <= 0) {
     throw new Error("Invalid YouTube Music stream expiry");
   }
@@ -522,7 +541,7 @@ const readRelayChunk = async (
 };
 
 /**
- * 请求并验证单片，403 时在原直链缩小范围后再决定是否失效
+ * 请求并验证单片，403 时在同一直链缩小范围并尝试对齐读取
  * @param entry - 当前 relay 的候选及已确认表示
  * @param url - 本次使用的同表示候选
  * @param start - 分片起始偏移
@@ -539,23 +558,20 @@ const requestRelayChunk = async (
   metadataOnly: boolean,
   options: RelayOptions,
 ): Promise<RelayRangeChunk> => {
-  const signedExpiry = new URL(url).searchParams.get("expire");
-  const expiry = Math.min(
-    entry.expiresAt ?? Infinity,
-    signedExpiry === null ? Infinity : Number(signedExpiry) * 1000,
-  );
-  if (
-    signedExpiry !== null &&
-    (!/^\d+$/.test(signedExpiry) || !Number.isFinite(Number(signedExpiry)))
-  ) {
-    throw new RelayError(502, "invalid-expiry");
-  }
+  const expiry = getYTMusicStreamExpiry(url, entry.expiresAt);
+  if (Number.isNaN(expiry)) throw new RelayError(502, "invalid-expiry");
   const initialEnd = end;
   const timeout = AbortSignal.timeout(RELAY_CHUNK_TIMEOUT_MS);
   const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 
+  const total = entry.representation?.total ?? entry.contentLength;
+  let aligned = entry.alignedRanges === true;
   for (;;) {
-    const range = "bytes=" + start + "-" + end;
+    const requestStart = aligned ? start - (start % RELAY_BLOCK_BYTES) : start;
+    const requestEnd = aligned
+      ? Math.min(requestStart + RELAY_BLOCK_BYTES - 1, (total ?? Infinity) - 1)
+      : end;
+    const range = "bytes=" + requestStart + "-" + requestEnd;
     if (Date.now() >= expiry) throw new RelayError(403, "expired", range);
     try {
       const res = await fetchTrustedYTMusicStream(url, {
@@ -565,9 +581,19 @@ const requestRelayChunk = async (
       if (res.status !== 206) {
         await res.body?.cancel().catch(() => {});
         const span = end - start + 1;
-        if (res.status === 403 && span > MIN_RELAY_CHUNK_BYTES) {
-          end = start + Math.max(MIN_RELAY_CHUNK_BYTES, Math.floor(span / 2)) - 1;
-          continue;
+        if (res.status === 403 && !aligned) {
+          if (span > RELAY_BLOCK_BYTES) {
+            end = start + Math.max(RELAY_BLOCK_BYTES, Math.floor(span / 2)) - 1;
+            continue;
+          }
+          // 缩小长度后起点仍可能跨块，改取所在的完整上游块再裁出解码器需要的区间
+          if (
+            ((total ?? 0) > RELAY_BLOCK_BYTES || span === RELAY_BLOCK_BYTES) &&
+            (start % RELAY_BLOCK_BYTES !== 0 || span !== RELAY_BLOCK_BYTES)
+          ) {
+            aligned = true;
+            continue;
+          }
         }
         if (res.status < 400 || res.status > 599) {
           throw new RelayError(502, "invalid-range-response", range);
@@ -593,9 +619,10 @@ const requestRelayChunk = async (
       const encoding = res.headers.get("content-encoding");
       if (
         !parsed ||
-        parsed.start !== start ||
-        parsed.end > end ||
-        (length !== null && Number(length) !== parsed.end - start + 1) ||
+        parsed.start !== requestStart ||
+        parsed.end < start ||
+        parsed.end > requestEnd ||
+        (length !== null && Number(length) !== parsed.end - requestStart + 1) ||
         (encoding !== null && encoding.toLowerCase() !== "identity") ||
         !res.body
       ) {
@@ -617,16 +644,25 @@ const requestRelayChunk = async (
         throw error;
       }
 
+      const chunkEnd = Math.min(end, parsed.end);
       let bytes: Uint8Array | null = null;
       if (metadataOnly) await res.body.cancel().catch(() => {});
-      else bytes = await readRelayChunk(res.body, parsed.end - start + 1, range);
+      else {
+        const block = await readRelayChunk(res.body, parsed.end - requestStart + 1, range);
+        bytes = block.subarray(start - requestStart, chunkEnd - requestStart + 1);
+      }
       options.signal?.throwIfAborted();
       // 校验读取分片期间由 HEAD 或另一 GET 固定的表示
       verifyRelayRepresentation(entry, representation, range);
       entry.representation ??= representation;
       entry.preferredUrl = url;
-      if (end < initialEnd) entry.chunkSize = Math.min(entry.chunkSize, end - start + 1);
-      return { representation, end: parsed.end, bytes };
+      if (aligned) {
+        entry.alignedRanges = true;
+        entry.chunkSize = Math.min(entry.chunkSize, RELAY_BLOCK_BYTES);
+      } else if (end < initialEnd) {
+        entry.chunkSize = Math.min(entry.chunkSize, end - start + 1);
+      }
+      return { representation, end: chunkEnd, bytes };
     } catch (error) {
       options.signal?.throwIfAborted();
       if (error instanceof RelayError) throw error;
@@ -650,11 +686,16 @@ const verifyRelayRepresentation = (
   range: string,
 ): void => {
   const pinned = entry.representation;
-  const expectedItag = new URL(next.url).searchParams.get("itag");
+  const signedItag = new URL(next.url).searchParams.get("itag");
+  const expectedItag = entry.itag?.toString() ?? signedItag;
   const receivedItag = new URL(next.finalUrl).searchParams.get("itag");
+  const type = next.type?.split(";")[0].trim().toLowerCase();
   if (
     (entry.contentLength !== undefined && next.total !== entry.contentLength) ||
-    (expectedItag && receivedItag && expectedItag !== receivedItag) ||
+    (expectedItag &&
+      ((signedItag && expectedItag !== signedItag) ||
+        (receivedItag && expectedItag !== receivedItag))) ||
+    (entry.mimeType && type && type !== "application/octet-stream" && entry.mimeType !== type) ||
     (next.url !== entry.urls[0] && !strongETag(next.etag)) ||
     (pinned &&
       (pinned.total !== next.total ||
@@ -716,6 +757,7 @@ const openRelayChunk = async (
  * @returns 本机 HTTP 响应
  */
 const serveRelayRange = async (entry: StreamEntry, options: RelayOptions): Promise<Response> => {
+  if (entry.bodyFailure) throw entry.bodyFailure;
   const controller = new AbortController();
   const signal = options.signal
     ? AbortSignal.any([options.signal, controller.signal])
@@ -748,28 +790,23 @@ const serveRelayRange = async (entry: StreamEntry, options: RelayOptions): Promi
   }
   const pinned = entry.representation;
   if (suffix !== undefined && pinned) start = Math.max(0, pinned.total - suffix);
-  if (pinned && start >= pinned.total) {
-    throw new RelayError(
-      416,
-      "unsatisfiable-range",
-      undefined,
-      undefined,
-      "bytes */" + pinned.total,
-    );
+  const knownTotal = pinned?.total ?? entry.contentLength;
+  if (knownTotal !== undefined && start >= knownTotal) {
+    throw new RelayError(416, "unsatisfiable-range", undefined, undefined, "bytes */" + knownTotal);
   }
   const first = head
     ? undefined
     : await openRelayChunk(
         entry,
         start,
-        Math.min(limit, start + (entry.chunkSize - 1)),
+        Math.min(limit, (knownTotal ?? Infinity) - 1, start + (entry.chunkSize - 1)),
         false,
         upstream,
       );
   const { total, type, etag } = first?.representation ?? pinned!;
   const end = Math.min(limit, total - 1);
   const headers = new Headers({
-    "content-type": type ?? "audio/mp4",
+    "content-type": type ?? entry.mimeType ?? "audio/mp4",
     "content-length": String(end - start + 1),
     "accept-ranges": "bytes",
   });
@@ -787,15 +824,23 @@ const serveRelayRange = async (entry: StreamEntry, options: RelayOptions): Promi
           stream.enqueue(initialBytes);
           initialBytes = null;
         } else if (offset <= end) {
-          const chunk = await openRelayChunk(
-            entry,
-            offset,
-            Math.min(end, offset + entry.chunkSize - 1),
-            false,
-            upstream,
-          );
-          if (!signal.aborted) stream.enqueue(chunk.bytes!);
-          offset = chunk.end + 1;
+          try {
+            const chunk = await openRelayChunk(
+              entry,
+              offset,
+              Math.min(end, offset + entry.chunkSize - 1),
+              false,
+              upstream,
+            );
+            if (!signal.aborted) stream.enqueue(chunk.bytes!);
+            offset = chunk.end + 1;
+          } catch (error) {
+            // 已发送响应头时只能截断传输，随后的原生重连直接收到拒绝并触发重新取址
+            if (error instanceof RelayError && [401, 403, 404, 410].includes(error.status)) {
+              entry.bodyFailure ??= error;
+            }
+            throw error;
+          }
         }
         if (offset > end && !signal.aborted) stream.close();
       },
@@ -969,6 +1014,8 @@ export const createYTMusicStreamRelayUrl = async (
     chunkSize: RELAY_CHUNK_BYTES,
     expiresAt: cached?.expiresAt,
     contentLength: cached?.contentLength,
+    itag: cached?.playbackFormat?.itag,
+    mimeType: cached?.mimeType?.split(";")[0].trim().toLowerCase(),
     clientId: cached?.clientId,
     videoId: videoId ?? cached?.videoId,
   });

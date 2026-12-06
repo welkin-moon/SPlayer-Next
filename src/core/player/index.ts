@@ -126,6 +126,7 @@ const SKIP_ON_ERROR_DELAY_MS = 1000;
 /** 音源网络重连可能阻塞解码线程，不能一直等待底层 256 秒重连预算。 */
 const REMOTE_STALL_MS = 18_000;
 const MAX_RESUME_RETRIES = 3;
+const YTM_RECOVERY_PROGRESS_MS = 2_000;
 const RESUME_RETRY_DELAY_MS = 250;
 let lastNativeProgressAt = Date.now();
 let lastNativePosition = 0;
@@ -255,7 +256,20 @@ export const load = async (
       };
     }
     if (result.success && result.data) {
-      const { detail, mediaInfo } = result.data;
+      let { detail, mediaInfo } = result.data;
+      const format = options.resolved?.playbackFormat;
+      if (format && (format.codec || format.bitrate > 0)) {
+        const decoded = mediaInfo.quality ?? detail?.quality;
+        const quality = {
+          codec: format.codec || decoded?.codec || "",
+          bitRate: format.bitrate || decoded?.bitRate || 0,
+          sampleRate: decoded?.sampleRate ?? 0,
+          channels: decoded?.channels ?? 0,
+          bitsPerSample: 0,
+        };
+        mediaInfo = { ...mediaInfo, quality };
+        if (detail) detail = { ...detail, quality };
+      }
       const media = useMediaStore();
       // 把引擎提取的 mediaInfo 与已有 Track 合并；身份字段保留
       if (options.resolvedMeta) {
@@ -279,10 +293,12 @@ export const load = async (
       status.state = result.data.playback?.state ?? (autoPlay ? "playing" : "paused");
       const decodedQuality = mediaInfo.quality ?? detail?.quality;
       status.resolvedQualityLevel =
-        options.resolvedMeta?.qualityLevel ??
-        (decodedQuality?.codec && decodedQuality.codec !== "unknown"
-          ? getQualityLevel(decodedQuality)
-          : null);
+        meta?.source === "ytmusic"
+          ? null
+          : (options.resolvedMeta?.qualityLevel ??
+            (decodedQuality?.codec && decodedQuality.codec !== "unknown"
+              ? getQualityLevel(decodedQuality)
+              : null));
       status.sourceQualityPreference = options.resolved?.requestedQualityLevel ?? null;
       status.temporaryQualityLevel = options.qualityOverride ?? null;
       activeGeneration = result.data.generation;
@@ -388,7 +404,8 @@ const canRefreshUrl = (track: Track, failure: { error?: string; httpStatus?: num
   return (
     failure.error === ErrorCode.MEDIA_URL_EXPIRED ||
     failure.httpStatus === 401 ||
-    failure.httpStatus === 403
+    failure.httpStatus === 403 ||
+    (track.source === "ytmusic" && (failure.httpStatus === 404 || failure.httpStatus === 410))
   );
 };
 
@@ -484,7 +501,12 @@ const loadTrackSourceWithFallback = async (
       startPosition ??= result.position;
       retry.skipCache = true;
       retry.skipDownloaded = true;
-      sourceRecovery = { token, position: startPosition ?? 0, succeeded: true };
+      sourceRecovery = {
+        token,
+        retryAfterPosition:
+          (startPosition ?? 0) + (track.source === "ytmusic" ? YTM_RECOVERY_PROGRESS_MS : 0),
+        succeeded: true,
+      };
       continue;
     }
     if (options.recovering && (isTransportFailure(result.error) || canRefreshUrl(track, result))) {
@@ -688,7 +710,8 @@ export const reloadCurrentTrack = async (
 };
 
 /** 同一次故障只恢复一次，直到新音源实际推进 */
-let sourceRecovery: { token: number; position: number; succeeded?: boolean } | null = null;
+let sourceRecovery: { token: number; retryAfterPosition: number; succeeded?: boolean } | null =
+  null;
 let lastFailureGeneration: number | undefined;
 
 /**
@@ -705,19 +728,19 @@ export const confirmPlaybackProgress = (position: number, previousPosition: numb
   if (
     sourceRecovery?.token === trackToken &&
     sourceRecovery.succeeded &&
-    position > sourceRecovery.position
+    position > sourceRecovery.retryAfterPosition
   ) {
     sourceRecovery = null;
   }
 };
 
-/** 连续无真实解码进度时重新取址续播，避免母带 Range 重连卡住数分钟。 */
+/** 连续无真实解码进度时查询原生位置并重新取址续播，避免底层 Range 重连长时间阻塞 */
 export const checkNetworkPlaybackStall = async (): Promise<boolean> => {
   const status = useStatusStore();
   const track = useMediaStore().track;
   const provider = activeResolvedSource?.provider;
   if (
-    track?.source !== "netease" ||
+    (track?.source !== "netease" && track?.source !== "ytmusic") ||
     (provider !== "official" && provider !== "plugin") ||
     status.state !== "playing" ||
     status.trackLoading ||
@@ -749,11 +772,16 @@ export const checkNetworkPlaybackStall = async (): Promise<boolean> => {
   }
   if (Date.now() - lastNativeProgressAt < REMOTE_STALL_MS) return false;
   lastNativeProgressAt = Date.now();
-  console.warn("[player] NetEase audio read stalled; re-resolving track", {
+  console.warn("[player] Online audio read stalled; re-resolving track", {
+    source: track.source,
     position,
     provider,
   });
-  return recoverFromSourceFailure({ error: ErrorCode.NETWORK_TIMEOUT, position });
+  return recoverFromSourceFailure({
+    error: ErrorCode.NETWORK_TIMEOUT,
+    position,
+    generation: track.source === "ytmusic" ? activeGeneration : undefined,
+  });
 };
 
 /**
@@ -810,17 +838,25 @@ export const recoverFromSourceFailure = async (
     brokenDiskSource ||
     canRefreshUrl(track, failure) ||
     (track.source === "netease" && isSkippableError(error)) ||
-    ((track.source === "netease" || track.source === "ytmusic") && isTransportFailure(error));
+    ((track.source === "netease" || track.source === "ytmusic") && isTransportFailure(error)) ||
+    (track.source === "ytmusic" &&
+      provider === "official" &&
+      failure.generation !== undefined &&
+      failure.position > 0 &&
+      error === ErrorCode.FILE_DECODE_ERROR);
   const position = failure.position;
   const progressed =
     failure.generation !== undefined &&
     sourceRecovery?.succeeded &&
-    position > sourceRecovery.position;
+    position > sourceRecovery.retryAfterPosition;
   if (canReload && (sourceRecovery?.token !== trackToken || progressed)) {
     const pending = reloadCurrentTrack(wasPlaying, position, brokenDiskSource, restart, undefined, {
       interrupted: failure.generation !== undefined,
     });
-    const recovery: NonNullable<typeof sourceRecovery> = { token: trackToken, position };
+    const recovery: NonNullable<typeof sourceRecovery> = {
+      token: trackToken,
+      retryAfterPosition: position + (track.source === "ytmusic" ? YTM_RECOVERY_PROGRESS_MS : 0),
+    };
     sourceRecovery = recovery;
     recovery.succeeded = await pending;
     return recovery.succeeded && recovery.token === trackToken;

@@ -1,6 +1,7 @@
 import { getEffectiveQualityLevel, normalizePersistedQualityLevel } from "@/utils/quality";
 import type { ResolvedQualityMeta, Track, TrackSource } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
+import type { YTMPlaybackFormat } from "@shared/types/platform/ytmusic";
 import { toPluginQuality, type QualityLevel } from "@/utils/quality";
 import { streamingSourceForTrack } from "@shared/utils/streamingSource";
 import { buildSongCacheKey } from "@shared/utils/songCacheKey";
@@ -11,6 +12,7 @@ import { resolveNeteaseUrl } from "@/apis/song/netease";
 import { resolveQQMusicUrl } from "@/apis/song/qqmusic";
 import { resolveKugouUrl } from "@/apis/song/kugou";
 import { resolveYTMusicUrl } from "@/apis/song/ytmusic";
+import { ytmusic } from "@/apis/ytmusic";
 import { ErrorCode } from "@shared/types/errors";
 import { handleError } from "@/utils/errors";
 
@@ -150,6 +152,7 @@ export type OnlineResolveResult =
       provider: "official" | "plugin" | "trial";
       pluginId?: string;
       resolvedMeta?: ResolvedQualityMeta;
+      playbackFormat?: YTMPlaybackFormat;
     }
   | { ok: false; errorCode: ErrorCode; cancelled?: false }
   | { ok: false; cancelled: true };
@@ -385,8 +388,16 @@ const resolveOnlineUrl = async (
     try {
       const resolved = await resolveYTMusicUrl(track, songLevel);
       if (resolved.available) {
-        // 解析器返回的是本次选择的实际音频流；把精确体积传到播放器
-        // 和“当前音源”面板，未知时清掉目录遗留的大小。
+        const format = await ytmusic
+          .song_url({ id: track.id, playbackUrl: resolved.url })
+          .catch(() => null);
+        if (options.shouldContinue && !options.shouldContinue()) {
+          return { ok: false, cancelled: true };
+        }
+        const expiresAt = resolved.expiresAt;
+        const refreshAt = expiresAt
+          ? expiresAt - Math.min(60_000, Math.max(0, (expiresAt - Date.now()) / 2))
+          : undefined;
         const resolvedMeta: ResolvedQualityMeta = {
           ...(resolved.size && resolved.size > 0 ? { fileSize: resolved.size } : {}),
           bindFileSize: true,
@@ -397,9 +408,8 @@ const resolveOnlineUrl = async (
           isTrial: false,
           provider: "official",
           resolvedMeta,
-          ...(resolved.expiresAt
-            ? { refreshAt: Math.max(Date.now(), resolved.expiresAt - 60_000) }
-            : {}),
+          playbackFormat: format?.playbackFormat,
+          refreshAt,
         };
       }
       if (resolved.errorCode === ErrorCode.YTMUSIC_STREAM_LIMIT) {
@@ -459,6 +469,8 @@ export interface ResolvedTrackSource {
   pluginId?: string;
   /** 音源解析得到的音质档位与体积元数据 */
   resolvedMeta?: ResolvedQualityMeta;
+  /** 当前签名链接对应的实际音频表示 */
+  playbackFormat?: YTMPlaybackFormat;
   /** 本次在线选流使用的偏好，独立于返回档位 */
   requestedQualityLevel?: QualityLevel;
   /**
@@ -633,6 +645,7 @@ export const resolveTrackSource = async (
         pluginId: resolved.pluginId,
         requestedQualityLevel: songLevel,
         ...(resolved.resolvedMeta ? { resolvedMeta: resolved.resolvedMeta } : {}),
+        ...(resolved.playbackFormat ? { playbackFormat: resolved.playbackFormat } : {}),
       };
       const writeKey = actualLevel
         ? buildSongCacheKey(track, actualLevel, true)

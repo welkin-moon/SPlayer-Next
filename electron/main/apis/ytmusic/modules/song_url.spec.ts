@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({
   requestInnerTube: vi.fn(),
   getSessionCookies: vi.fn(() => ({})),
+  getPlaybackFormat: vi.fn(),
 }));
 
 vi.mock("../core/request", () => ({
@@ -10,6 +11,7 @@ vi.mock("../core/request", () => ({
 }));
 vi.mock("../core/streamProxy", () => ({
   rememberYTMusicStreamMeta: vi.fn(),
+  getYTMusicPlaybackFormat: mocks.getPlaybackFormat,
 }));
 vi.mock("@main/utils/logger", () => ({
   coreLog: { debug: vi.fn(), warn: vi.fn() },
@@ -80,11 +82,64 @@ describe("ytmusic song_url client fallback", () => {
       data: {
         url: "https://rr2---sn-test.googlevideo.com/videoplayback?id=ios-m4a",
         ext: "m4a",
+        itag: 140,
+        codec: "mp4a.40.2",
+        bitrate: 128_000,
         client: "IOS",
         fallbacks: ["https://rr3---sn-test.googlevideo.com/videoplayback?id=ios-m4a"],
       },
     });
     expect(typeof res.data?.expiresAt).toBe("number");
+  });
+
+  it("uses the signed URL deadline and resolves a fresh representation when the old signature expires", async () => {
+    const now = Date.now();
+    const expires = Math.ceil(now / 1000) + 120;
+    const old = "https://rr1---sn-test.googlevideo.com/videoplayback?id=song&itag=251&expire=1";
+    const fresh =
+      "https://rr2---sn-test.googlevideo.com/videoplayback?id=song&itag=140&expire=" + expires;
+    mocks.requestInnerTube.mockResolvedValueOnce({
+      playabilityStatus: { status: "OK" },
+      streamingData: {
+        expiresInSeconds: "21540",
+        adaptiveFormats: [
+          {
+            itag: 251,
+            url: old,
+            mimeType: 'audio/webm; codecs="opus"',
+            averageBitrate: 160_000,
+          },
+          {
+            itag: 140,
+            url: fresh,
+            mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+            averageBitrate: 121_000,
+          },
+        ],
+      },
+    });
+
+    const result = await song_url({ id: "song", level: "hq" });
+    expect(result).toMatchObject({
+      code: 200,
+      data: { url: fresh, expiresAt: expires * 1000, itag: 140, bitrate: 121_000, fallbacks: [] },
+    });
+    expect(result.data?.audioSampleRate).toBeUndefined();
+    expect(result.data?.audioChannels).toBeUndefined();
+  });
+
+  it("returns format metadata for the exact playback URL without a second player request", async () => {
+    const url = "https://rr2---sn-test.googlevideo.com/videoplayback?id=direct-audio";
+    mocks.getPlaybackFormat.mockReturnValueOnce({ itag: 251, codec: "opus", bitrate: 151_780 });
+    await expect(song_url({ id: "song", playbackUrl: url })).resolves.toEqual({
+      code: 200,
+      playbackFormat: { itag: 251, codec: "opus", bitrate: 151_780 },
+    });
+    expect(mocks.getPlaybackFormat).toHaveBeenCalledExactlyOnceWith("song", url);
+    await expect(song_url({ id: "song", playbackUrl: url + "&expire=1" })).resolves.toEqual({
+      code: 404,
+    });
+    expect(mocks.requestInnerTube).not.toHaveBeenCalled();
   });
 
   it("recovers the signed-in WEB_REMIX reload failure using a public client", async () => {

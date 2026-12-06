@@ -142,6 +142,16 @@ describe("ytmusic stream security and selection", () => {
     });
   });
 
+  it("does not infer a codec from the container or accept a mismatched signed itag", () => {
+    const format = { url: CDN + "?id=audio&itag=251", mimeType: "audio/webm", bitrate: 97_100 };
+    expect(pickBestAudioFormat([format])).toMatchObject({
+      itag: 251,
+      codec: "",
+      bitrate: 97_100,
+    });
+    expect(pickBestAudioFormat([{ ...format, itag: 140 }])).toBeNull();
+  });
+
   it("returns null when no trusted direct audio-only URL exists", () => {
     const noDirect = sampleFormats.slice(0, 4);
     expect(pickBestAudioFormat(noDirect, "hq")).toBeNull();

@@ -46,14 +46,29 @@ export const isTrustedAudioStreamUrl = (rawUrl: unknown): rawUrl is string => {
 };
 
 /**
+ * 计算签名直链和取址响应共同限定的截止时间
+ * @param url - 已通过信任校验的媒体地址
+ * @param expiresAt - 取址响应给出的绝对截止时间
+ * @returns 签名与响应期限的较早值，无期限时为 Infinity，无效签名期限为 NaN
+ */
+export const getYTMusicStreamExpiry = (url: string, expiresAt = Infinity): number => {
+  const expire = new URL(url).searchParams.get("expire");
+  if (expire === null) return expiresAt;
+  const signedAt = Number(expire) * 1000;
+  return /^\d+$/.test(expire) && Number.isSafeInteger(signedAt)
+    ? Math.min(expiresAt, signedAt)
+    : NaN;
+};
+
+/**
  * 从 MIME 类型提取音频编码与容器扩展名
  * @param mimeType - 例如 `audio/webm; codecs="opus"` 或 `audio/mp4; codecs="mp4a.40.2"`
  * @returns codec、ext 及是否为 opus
  */
 const parseAudioMime = (mimeType: string): { codec: string; ext: string; isOpus: boolean } => {
   const lower = mimeType.toLowerCase();
-  const codecMatch = lower.match(/codecs="([^"]+)"/);
-  const codec = codecMatch?.[1] ?? (lower.includes("webm") ? "opus" : "mp4a");
+  const codecMatch = lower.match(/;\s*codecs\s*=\s*(?:"([^"]+)"|([^;\s]+))/);
+  const codec = codecMatch?.[1] ?? codecMatch?.[2] ?? "";
   const isOpus = codec.includes("opus");
   const ext = lower.includes("webm") ? "webm" : "m4a";
   return { codec, ext, isOpus };
@@ -75,18 +90,24 @@ const parseCandidate = (fmt: InnerTubeAdaptiveFormat): ParsedAudioFormat | null 
   ) {
     return null;
   }
-  const rawBitrate = fmt.averageBitrate ?? fmt.bitrate ?? 0;
-  const bitrate = Number.isFinite(rawBitrate) && rawBitrate > 0 ? rawBitrate : 0;
+  const rawItag = new URL(fmt.url).searchParams.get("itag");
+  const signedItag = rawItag === null ? undefined : Number(rawItag);
+  const itag = fmt.itag ?? signedItag;
+  if (itag !== undefined && (!Number.isSafeInteger(itag) || itag <= 0)) return null;
+  if (signedItag !== undefined && itag !== signedItag) return null;
+  const bitrate =
+    [fmt.averageBitrate, fmt.bitrate].find((rate) => rate && Number.isFinite(rate) && rate > 0) ??
+    0;
   const { codec, ext, isOpus } = parseAudioMime(fmt.mimeType);
   const contentLength = fmt.contentLength ? Number(fmt.contentLength) : undefined;
   const audioSampleRate = fmt.audioSampleRate ? Number(fmt.audioSampleRate) : undefined;
   return {
-    itag: fmt.itag,
+    itag,
     url: fmt.url,
     mimeType: fmt.mimeType,
     bitrate,
     contentLength:
-      contentLength !== undefined && Number.isFinite(contentLength) && contentLength > 0
+      contentLength !== undefined && Number.isSafeInteger(contentLength) && contentLength > 0
         ? contentLength
         : undefined,
     audioSampleRate:

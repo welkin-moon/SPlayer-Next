@@ -69,6 +69,7 @@ export interface YTMSearchResponse {
 
 export interface YTMSongUrlData {
   url: string;
+  itag?: number;
   mimeType: string;
   bitrate: number;
   contentLength?: number;
@@ -81,12 +82,16 @@ export interface YTMSongUrlData {
   client: string;
 }
 
+/** 当前已解析音频表示的编码及比特率，比特率单位为 bps */
+export type YTMPlaybackFormat = Pick<YTMSongUrlData, "itag" | "codec" | "bitrate">;
+
 export interface YTMSongUrlResponse {
   code: number;
   message?: string;
   networkError?: boolean;
   streamLimit?: boolean;
   data?: YTMSongUrlData;
+  playbackFormat?: YTMPlaybackFormat;
 }
 
 export interface YTMAlbumDetailResponse {
@@ -154,7 +159,13 @@ export interface YTMusicApiMap {
     response: YTMSearchResponse;
   };
   song_url: {
-    params: { id: string; level?: string; preferContainer?: "m4a" | "auto" };
+    params: {
+      id: string;
+      level?: string;
+      preferContainer?: "m4a" | "auto";
+      /** 查询已解析直链的格式，不重新取址 */
+      playbackUrl?: string;
+    };
     response: YTMSongUrlResponse;
   };
   album: {

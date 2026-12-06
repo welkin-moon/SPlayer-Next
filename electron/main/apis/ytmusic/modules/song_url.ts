@@ -4,8 +4,8 @@ import type { YTMSongUrlResponse } from "@shared/types/platform/ytmusic";
 import { YTM_PLAYER_CLIENT_ORDER } from "../core/config";
 import { requestInnerTube } from "../core/request";
 import { getYTMusicSessionSnapshot, isYTMusicSessionCurrent } from "../core/session";
-import { pickAudioFormats } from "../core/stream";
-import { rememberYTMusicStreamMeta } from "../core/streamProxy";
+import { getYTMusicStreamExpiry, pickAudioFormats } from "../core/stream";
+import { getYTMusicPlaybackFormat, rememberYTMusicStreamMeta } from "../core/streamProxy";
 import type { InnerTubePlayerResponse, YTMParams, YTMPreferContainer } from "../core/types";
 
 /** 多客户端回退的总超时预算（毫秒） */
@@ -24,13 +24,18 @@ const computeExpiresAt = (expiresInSeconds: string | undefined): number | undefi
 
 /**
  * 按客户端回退策略解析 YouTube Music 音频直链，区分网络传输错误与媒体不可用
- * @param params - 包含 id（videoId）与可选 level（音质档位）
+ * @param params - 包含歌曲 ID、选流偏好或待查询格式的已解析地址
  * @returns 包含受信任直链、备选流及过期时间的响应对象
  */
 export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> => {
   const videoId = String(params.id ?? "").trim();
   if (!videoId) {
     return { code: 400, message: "missing videoId" };
+  }
+
+  if (typeof params.playbackUrl === "string") {
+    const playbackFormat = getYTMusicPlaybackFormat(videoId, params.playbackUrl);
+    return playbackFormat ? { code: 200, playbackFormat } : { code: 404 };
   }
 
   const level = normalizeYTMusicQuality(params.level);
@@ -128,10 +133,13 @@ export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> =
         ...(res.streamingData?.adaptiveFormats ?? []),
         ...(res.streamingData?.formats ?? []),
       ];
-      const ranked = pickAudioFormats(formats, level, preferContainer);
+      const expiresAt = computeExpiresAt(res.streamingData?.expiresInSeconds);
+      const now = Date.now();
+      const ranked = pickAudioFormats(formats, level, preferContainer).filter(
+        (format) => getYTMusicStreamExpiry(format.url, expiresAt) > now,
+      );
       if (ranked.length > 0) {
         const [primary, ...rest] = ranked;
-        const expiresAt = computeExpiresAt(res.streamingData?.expiresInSeconds);
         const fallbacks = rest
           .filter(
             (item) =>
@@ -145,6 +153,8 @@ export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> =
           .map((item) => item.url);
         rememberYTMusicStreamMeta(primary.url, {
           fallbacks,
+          playbackFormat: { itag: primary.itag, codec: primary.codec, bitrate: primary.bitrate },
+          mimeType: primary.mimeType,
           contentLength: primary.contentLength,
           expiresAt,
           clientId,
@@ -152,12 +162,12 @@ export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> =
           level,
           preferContainer,
         });
-        const { itag: _itag, ...audio } = primary;
+        const expiry = getYTMusicStreamExpiry(primary.url, expiresAt);
         return {
           code: 200,
           data: {
-            ...audio,
-            expiresAt,
+            ...primary,
+            expiresAt: Number.isFinite(expiry) ? expiry : undefined,
             fallbacks,
             client: clientId,
           },

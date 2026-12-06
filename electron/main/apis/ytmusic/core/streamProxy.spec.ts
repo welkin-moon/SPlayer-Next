@@ -29,6 +29,7 @@ import {
   fetchYTMusicDownloadStream,
   fetchYTMusicRelayResponse,
   fetchYTMusicSeekRange,
+  getYTMusicPlaybackFormat,
   rememberYTMusicStreamMeta,
 } from "./streamProxy";
 
@@ -397,8 +398,13 @@ const OTHER_ITAG = "https://c.googlevideo.com/videoplayback?id=media&itag=249";
  * @param etag - 可选的表示验证器
  * @returns 上游 206 响应
  */
-const mediaChunk = (start: number, bytes: number[], total: number, etag?: string): Response =>
-  new Response(Uint8Array.from(bytes), {
+const mediaChunk = (
+  start: number,
+  bytes: number[] | Uint8Array<ArrayBuffer>,
+  total: number,
+  etag?: string,
+): Response =>
+  new Response(Array.isArray(bytes) ? Uint8Array.from(bytes) : bytes, {
     status: 206,
     headers: {
       "content-range": "bytes " + start + "-" + (start + bytes.length - 1) + "/" + total,
@@ -587,6 +593,125 @@ describe("YTMusic loopback relay over HTTP", () => {
     ).toEqual([
       [MEDIA_A, "bytes=2-1048577"],
       [MEDIA_A, "bytes=2-524289"],
+    ]);
+  });
+
+  it("reads a 64 KiB aligned block after the reported mid-stream 403 and slices it exactly", async () => {
+    const offset = 925_467;
+    const total = 1_004_000;
+    const bytes = Uint8Array.from({ length: total }, (_, index) => index % 251);
+    mocks.fetchWithYTMusicProxy.mockImplementation(async (origin, init) => {
+      expect(origin).toBe(MEDIA_A);
+      const [start, end] = init.headers.Range.slice(6).split("-").map(Number);
+      if (start === 0) return mediaChunk(start, bytes.slice(start, offset), total);
+      if (start % 65_536 !== 0 || end - start + 1 > 65_536) {
+        return new Response(null, { status: 403 });
+      }
+      return mediaChunk(start, bytes.slice(start, end + 1), total);
+    });
+
+    const url = await createYTMusicStreamRelayUrl(MEDIA_A, [OTHER_ITAG, MEDIA_B]);
+    const full = await fetch(url);
+    expect(full.status).toBe(200);
+    expect(Buffer.from(await full.arrayBuffer()).equals(Buffer.from(bytes))).toBe(true);
+    const requested = mocks.fetchWithYTMusicProxy.mock.calls.map(([, init]) => init.headers.Range);
+    expect(requested).toContain("bytes=925467-991002");
+    expect(requested.slice(-2)).toEqual(["bytes=917504-983039", "bytes=983040-1003999"]);
+
+    const seek = await fetch(url, { headers: { Range: "bytes=925468-925470" } });
+    expect(seek.status).toBe(206);
+    expect(seek.headers.get("content-range")).toBe("bytes 925468-925470/1004000");
+    expect(new Uint8Array(await seek.arrayBuffer())).toEqual(bytes.slice(offset + 1, offset + 4));
+    expect(mocks.fetchWithYTMusicProxy.mock.lastCall?.[1].headers.Range).toBe(
+      "bytes=917504-983039",
+    );
+  });
+
+  it("binds the reported codec and bitrate to the exact signed URL and video", async () => {
+    const primary = MEDIA_A + "&test-format=1";
+    const playbackFormat = { itag: 140, codec: "mp4a.40.2", bitrate: 123_456 };
+    rememberYTMusicStreamMeta(primary, {
+      videoId: "mediaFormat",
+      playbackFormat,
+      mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+    });
+    expect(getYTMusicPlaybackFormat("mediaFormat", primary)).toEqual(playbackFormat);
+    expect(getYTMusicPlaybackFormat("mediaFormat", MEDIA_B)).toBeUndefined();
+    expect(getYTMusicPlaybackFormat("otherTrack", primary)).toBeUndefined();
+
+    mocks.fetchWithYTMusicProxy.mockResolvedValueOnce(
+      new Response(Uint8Array.of(1), {
+        status: 206,
+        headers: { "content-range": "bytes 0-0/1", "content-type": "audio/webm" },
+      }),
+    );
+    const relay = await createYTMusicStreamRelayUrl(primary);
+    const response = await fetch(relay);
+    expect(response.status).toBe(502);
+    expect(response.headers.get("x-ytmusic-relay-error")).toBe("representation-mismatch");
+  });
+
+  it("returns a terminal body denial on a native reconnect without reprobing the stale URL", async () => {
+    mocks.fetchWithYTMusicProxy
+      .mockResolvedValueOnce(mediaChunk(0, [1, 2, 3, 4], 8))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }));
+    const url = await createYTMusicStreamRelayUrl(MEDIA_A, [OTHER_ITAG]);
+    const full = await fetch(url);
+    const reader = full.body!.getReader();
+    expect((await reader.read()).value).toEqual(Uint8Array.of(1, 2, 3, 4));
+    await expect(reader.read()).rejects.toThrow();
+
+    for (const range of [undefined, "bytes=4-"]) {
+      const response = await fetch(url, range ? { headers: { Range: range } } : undefined);
+      expect(response.status).toBe(403);
+      expect(response.headers.get("x-ytmusic-relay-error")).toBe("upstream-http");
+    }
+    expect(mocks.fetchWithYTMusicProxy).toHaveBeenCalledTimes(2);
+  });
+
+  it("expires during playback and serves a new representation only through a new relay URL", async () => {
+    const now = Date.now();
+    const expires = Math.ceil(now / 1000) + 120;
+    const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+    const expiredUrl = MEDIA_A + "&expire=" + expires;
+    mocks.fetchWithYTMusicProxy
+      .mockImplementationOnce(async () => {
+        clock.mockReturnValue(expires * 1000);
+        return mediaChunk(0, [1, 2, 3, 4], 8, '"old"');
+      })
+      .mockResolvedValueOnce(mediaChunk(0, [9, 8, 7, 6], 4, '"new"'));
+
+    const oldRelay = await createYTMusicStreamRelayUrl(expiredUrl, [OTHER_ITAG]);
+    const oldResponse = await fetch(oldRelay);
+    const reader = oldResponse.body!.getReader();
+    expect((await reader.read()).value).toEqual(Uint8Array.of(1, 2, 3, 4));
+    await expect(reader.read()).rejects.toThrow();
+    const reconnect = await fetch(oldRelay);
+    expect(reconnect.status).toBe(403);
+    expect(reconnect.headers.get("x-ytmusic-relay-error")).toBe("expired");
+
+    const newRelay = await createYTMusicStreamRelayUrl(OTHER_ITAG);
+    const freshResponse = await fetch(newRelay);
+    expect(new Uint8Array(await freshResponse.arrayBuffer())).toEqual(Uint8Array.of(9, 8, 7, 6));
+    expect(mocks.fetchWithYTMusicProxy.mock.calls.map(([origin]) => origin)).toEqual([
+      expiredUrl,
+      OTHER_ITAG,
+    ]);
+  });
+
+  it("fails a mid-stream proxy error without issuing an unproxied request", async () => {
+    mocks.fetchWithYTMusicProxy
+      .mockResolvedValueOnce(mediaChunk(0, [1, 2, 3, 4], 8))
+      .mockRejectedValueOnce(new Error("proxy unavailable"));
+    const url = await createYTMusicStreamRelayUrl(MEDIA_A, [OTHER_ITAG]);
+    const response = await fetch(url);
+    const reader = response.body!.getReader();
+    expect((await reader.read()).value).toEqual(Uint8Array.of(1, 2, 3, 4));
+    await expect(reader.read()).rejects.toThrow();
+    expect(mocks.relayWarn).toHaveBeenCalledWith(expect.stringContaining("transport (HTTP 502)"));
+    expect(mocks.fetchWithYTMusicProxy.mock.calls.map(([origin]) => origin)).toEqual([
+      MEDIA_A,
+      MEDIA_A,
     ]);
   });
 
