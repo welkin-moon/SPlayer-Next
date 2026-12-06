@@ -4,6 +4,7 @@ import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { acquireYTMusicTransfer } from "./transfer";
 import { fetchWithYTMusicProxy } from "@main/utils/proxy";
+import { coreLog } from "@main/utils/logger";
 import { YTM_CLIENTS } from "./config";
 import { isTrustedAudioStreamUrl } from "./stream";
 import { onYTMusicSessionInvalidated } from "./session";
@@ -18,15 +19,24 @@ const DEFAULT_RANGE_CHUNK_BYTES = 2 * 1024 * 1024;
 const DEFAULT_CHUNK_PACE_MS = 25;
 const MAX_CHUNK_RETRIES = 2;
 const EXPIRY_BUFFER_MS = 60_000;
+const RELAY_CHUNK_BYTES = 1024 * 1024;
+const MIN_RELAY_CHUNK_BYTES = 64 * 1024;
+const RELAY_CHUNK_TIMEOUT_MS = 12_000;
 
 interface StreamEntry {
   urls: string[];
+  chunkSize: number;
+  representation?: RelayRepresentation;
+  preferredUrl?: string;
+  expiresAt?: number;
+  contentLength?: number;
   videoId?: string;
   clientId?: YTMClientId;
 }
 
 export interface YTMusicStreamMeta {
   fallbacks: string[];
+  contentLength?: number;
   expiresAt?: number;
   clientId?: YTMClientId;
   videoId?: string;
@@ -69,14 +79,7 @@ export const buildYTMusicPlaybackHeaders = (
  */
 export const rememberYTMusicStreamMeta = (
   primaryUrl: string,
-  meta: {
-    fallbacks?: string[];
-    expiresAt?: number;
-    clientId?: YTMClientId;
-    videoId?: string;
-    level?: YTMQualityLevel;
-    preferContainer?: YTMPreferContainer;
-  },
+  meta: Omit<YTMusicStreamMeta, "fallbacks"> & { fallbacks?: string[] },
 ): void => {
   if (!isTrustedAudioStreamUrl(primaryUrl)) return;
   if (streamMetaCache.size >= MAX_STREAM_META_ENTRIES) {
@@ -85,6 +88,7 @@ export const rememberYTMusicStreamMeta = (
   }
   streamMetaCache.set(primaryUrl, {
     fallbacks: (meta.fallbacks ?? []).filter(isTrustedAudioStreamUrl),
+    contentLength: meta.contentLength,
     expiresAt: meta.expiresAt,
     clientId: meta.clientId,
     videoId: meta.videoId,
@@ -170,7 +174,7 @@ const parseContentRange = (
   const start = Number(match[1]);
   const end = Number(match[2]);
   const total = Number(match[3]);
-  if (!Number.isFinite(start) || !Number.isFinite(end) || !Number.isFinite(total) || total <= 0) {
+  if (![start, end, total].every(Number.isSafeInteger) || start > end || end >= total) {
     return null;
   }
   return { start, end, total };
@@ -398,199 +402,440 @@ export const fetchYTMusicDownloadStream = async (
   return new Response(body, { status: 200, headers: responseHeaders });
 };
 
+interface RelayOptions {
+  method?: "GET" | "HEAD";
+  range?: string;
+  headers?: Record<string, string>;
+  signal?: AbortSignal;
+}
+
+interface RelayRepresentation {
+  url: string;
+  finalUrl: string;
+  total: number;
+  type: string | null;
+  etag: string | null;
+}
+
+interface RelayRangeChunk {
+  representation: RelayRepresentation;
+  end: number;
+  bytes: Uint8Array | null;
+}
+
+class RelayError extends Error {
+  /**
+   * 保存可映射到本机 HTTP 响应的错误分类及请求范围
+   * @param status - 中转应答状态
+   * @param kind - 供错误诊断使用的分类
+   * @param range - 本次上游请求范围
+   * @param retryAfter - 上游建议的等待时间
+   * @param unsatisfiedRange - 416 响应携带的已知总长度
+   */
+  constructor(
+    readonly status: number,
+    readonly kind: string,
+    readonly range?: string,
+    readonly retryAfter?: string,
+    readonly unsatisfiedRange?: string,
+  ) {
+    super("YouTube Music relay " + kind + " (HTTP " + status + ")" + (range ? " " + range : ""));
+  }
+}
+
 /**
- * 原生引擎 seek 可能使用 bytes=N- 或跨度大于 CDN 上限的请求。
- * 优先 1 MiB，有些 CDN 拒绝时逐级降至 64 KiB，再把数据包装成标准 206。
+ * 读取可跨候选比较的强 ETag
+ * @param value - 上游返回的 ETag
+ * @returns 合法的强 ETag 或 null
+ */
+const strongETag = (value: string | null): string | null =>
+  value && /^"[^"\s]*"$/.test(value) ? value : null;
+
+/**
+ * 判断直链参数是否声明同一个媒体 ID 和 itag
+ * @param primary - 主直链
+ * @param candidate - 待核对的备选直链
+ * @returns 是否有足够的媒体标识用于尝试备选链
+ */
+const sameSignedRepresentation = (primary: string, candidate: string): boolean => {
+  const a = new URL(primary).searchParams;
+  const b = new URL(candidate).searchParams;
+  const itag = a.get("itag");
+  return Boolean(a.get("id") && a.get("id") === b.get("id") && itag && itag === b.get("itag"));
+};
+
+/**
+ * 仅保留由同一取址响应或直链参数证明归属的候选
+ * @param urls - 首项为主直链
+ * @returns 按优先级保留的受信任候选
+ */
+const relayCandidates = (urls: readonly string[]): string[] => {
+  const [primary, ...others] = urls;
+  if (!isTrustedAudioStreamUrl(primary)) throw new RelayError(502, "invalid-media-url");
+  const known = streamMetaCache.get(primary)?.fallbacks ?? [];
+  return [
+    ...new Set([
+      primary,
+      ...others.filter(
+        (url) =>
+          isTrustedAudioStreamUrl(url) &&
+          (known.includes(url) || sameSignedRepresentation(primary, url)),
+      ),
+    ]),
+  ];
+};
+
+/**
+ * 在返回给解码器之前校验单片的完整字节数
+ * @param body - 上游 206 响应流
+ * @param expected - Content-Range 声明的字节数
+ * @param range - 请求范围，供错误定位
+ * @returns 完整分片
+ */
+const readRelayChunk = async (
+  body: ReadableStream<Uint8Array>,
+  expected: number,
+  range: string,
+): Promise<Uint8Array> => {
+  const bytes = new Uint8Array(expected);
+  const reader = body.getReader();
+  let length = 0;
+  let completed = false;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        completed = true;
+        break;
+      }
+      if (length + value.byteLength > expected)
+        throw new RelayError(502, "invalid-body-length", range);
+      bytes.set(value, length);
+      length += value.byteLength;
+    }
+  } finally {
+    if (!completed) void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+  if (length !== expected) throw new RelayError(502, "invalid-body-length", range);
+  return bytes;
+};
+
+/**
+ * 请求并验证单片，403 时在原直链缩小范围后再决定是否失效
+ * @param entry - 当前 relay 的候选及已确认表示
+ * @param url - 本次使用的同表示候选
+ * @param start - 分片起始偏移
+ * @param end - 可取的最后字节
+ * @param metadataOnly - 是否仅用 206 响应头确认元数据
+ * @param options - 上游请求头与取消信号
+ * @returns 校验完成的分片与表示
+ */
+const requestRelayChunk = async (
+  entry: StreamEntry,
+  url: string,
+  start: number,
+  end: number,
+  metadataOnly: boolean,
+  options: RelayOptions,
+): Promise<RelayRangeChunk> => {
+  const signedExpiry = new URL(url).searchParams.get("expire");
+  const expiry = Math.min(
+    entry.expiresAt ?? Infinity,
+    signedExpiry === null ? Infinity : Number(signedExpiry) * 1000,
+  );
+  if (
+    signedExpiry !== null &&
+    (!/^\d+$/.test(signedExpiry) || !Number.isFinite(Number(signedExpiry)))
+  ) {
+    throw new RelayError(502, "invalid-expiry");
+  }
+  const initialEnd = end;
+  const timeout = AbortSignal.timeout(RELAY_CHUNK_TIMEOUT_MS);
+  const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
+
+  for (;;) {
+    const range = "bytes=" + start + "-" + end;
+    if (Date.now() >= expiry) throw new RelayError(403, "expired", range);
+    try {
+      const res = await fetchTrustedYTMusicStream(url, {
+        headers: { ...options.headers, Range: range, "Accept-Encoding": "identity" },
+        signal,
+      });
+      if (res.status !== 206) {
+        await res.body?.cancel().catch(() => {});
+        const span = end - start + 1;
+        if (res.status === 403 && span > MIN_RELAY_CHUNK_BYTES) {
+          end = start + Math.max(MIN_RELAY_CHUNK_BYTES, Math.floor(span / 2)) - 1;
+          continue;
+        }
+        if (res.status < 400 || res.status > 599) {
+          throw new RelayError(502, "invalid-range-response", range);
+        }
+        const retryAfter = res.headers.get("retry-after");
+        const unsatisfiedRange = res.headers.get("content-range");
+        throw new RelayError(
+          res.status,
+          "upstream-http",
+          range,
+          retryAfter &&
+            (/^\d{1,10}$/.test(retryAfter) || new Date(retryAfter).toUTCString() === retryAfter)
+            ? retryAfter
+            : undefined,
+          res.status === 416 && unsatisfiedRange && /^bytes \*\/\d+$/.test(unsatisfiedRange)
+            ? unsatisfiedRange
+            : undefined,
+        );
+      }
+
+      const parsed = parseContentRange(res.headers.get("content-range"));
+      const length = res.headers.get("content-length");
+      const encoding = res.headers.get("content-encoding");
+      if (
+        !parsed ||
+        parsed.start !== start ||
+        parsed.end > end ||
+        (length !== null && Number(length) !== parsed.end - start + 1) ||
+        (encoding !== null && encoding.toLowerCase() !== "identity") ||
+        !res.body
+      ) {
+        await res.body?.cancel().catch(() => {});
+        throw new RelayError(502, "invalid-content-range", range);
+      }
+
+      const representation = {
+        url,
+        finalUrl: res.url || url,
+        total: parsed.total,
+        type: res.headers.get("content-type"),
+        etag: res.headers.get("etag"),
+      };
+      try {
+        verifyRelayRepresentation(entry, representation, range);
+      } catch (error) {
+        await res.body.cancel().catch(() => {});
+        throw error;
+      }
+
+      let bytes: Uint8Array | null = null;
+      if (metadataOnly) await res.body.cancel().catch(() => {});
+      else bytes = await readRelayChunk(res.body, parsed.end - start + 1, range);
+      options.signal?.throwIfAborted();
+      // 校验读取分片期间由 HEAD 或另一 GET 固定的表示
+      verifyRelayRepresentation(entry, representation, range);
+      entry.representation ??= representation;
+      entry.preferredUrl = url;
+      if (end < initialEnd) entry.chunkSize = Math.min(entry.chunkSize, end - start + 1);
+      return { representation, end: parsed.end, bytes };
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      if (error instanceof RelayError) throw error;
+      if (timeout.aborted || (error instanceof Error && error.name === "TimeoutError")) {
+        throw new RelayError(504, "timeout", range);
+      }
+      throw new RelayError(502, "transport", range);
+    }
+  }
+};
+
+/**
+ * 核对直属、重定向及备用 CDN 是否返回同一对象
+ * @param entry - 已固定表示的 relay
+ * @param next - 当前上游的表示
+ * @param range - 当前请求的范围
+ */
+const verifyRelayRepresentation = (
+  entry: StreamEntry,
+  next: RelayRepresentation,
+  range: string,
+): void => {
+  const pinned = entry.representation;
+  const expectedItag = new URL(next.url).searchParams.get("itag");
+  const receivedItag = new URL(next.finalUrl).searchParams.get("itag");
+  if (
+    (entry.contentLength !== undefined && next.total !== entry.contentLength) ||
+    (expectedItag && receivedItag && expectedItag !== receivedItag) ||
+    (next.url !== entry.urls[0] && !strongETag(next.etag)) ||
+    (pinned &&
+      (pinned.total !== next.total ||
+        pinned.type !== next.type ||
+        pinned.etag !== next.etag ||
+        ((pinned.url !== next.url || pinned.finalUrl !== next.finalUrl) &&
+          !strongETag(pinned.etag))))
+  ) {
+    throw new RelayError(502, "representation-mismatch", range);
+  }
+};
+
+/**
+ * 优先用固定直链打开分片，仅在可验证时尝试同表示备用链
+ * @param entry - relay 注册项
+ * @param start - 起始偏移
+ * @param end - 结束偏移
+ * @param metadataOnly - 是否仅取元数据
+ * @param options - 上游请求参数
+ * @returns 校验完成的分片
+ */
+const openRelayChunk = async (
+  entry: StreamEntry,
+  start: number,
+  end: number,
+  metadataOnly: boolean,
+  options: RelayOptions,
+): Promise<RelayRangeChunk> => {
+  options.signal?.throwIfAborted();
+  const current = entry.preferredUrl ?? entry.urls[0];
+  try {
+    return await requestRelayChunk(entry, current, start, end, metadataOnly, options);
+  } catch (error) {
+    if (
+      !(error instanceof RelayError) ||
+      ![401, 403, 404, 410, 502, 503, 504].includes(error.status) ||
+      error.kind === "timeout" ||
+      (entry.representation && !strongETag(entry.representation.etag))
+    ) {
+      throw error;
+    }
+    for (const candidate of entry.urls) {
+      if (candidate === current) continue;
+      try {
+        return await requestRelayChunk(entry, candidate, start, end, metadataOnly, options);
+      } catch (candidateError) {
+        options.signal?.throwIfAborted();
+        if (candidateError instanceof RelayError && candidateError.kind === "timeout") break;
+      }
+    }
+    throw error;
+  }
+};
+
+/**
+ * 使用有界的上游 206 组装原生 GET、HEAD 及单段 seek，注册项共享已确认的表示
+ * @param entry - 当前 relay 注册项
+ * @param options - 本机请求的方法、字节范围、媒体请求头与取消信号
+ * @returns 本机 HTTP 响应
+ */
+const serveRelayRange = async (entry: StreamEntry, options: RelayOptions): Promise<Response> => {
+  const controller = new AbortController();
+  const signal = options.signal
+    ? AbortSignal.any([options.signal, controller.signal])
+    : controller.signal;
+  const upstream = { ...options, signal };
+  const head = options.method === "HEAD";
+  const range = head ? undefined : options.range;
+  const match = range ? /^bytes=(\d+)-(\d*)$|^bytes=-(\d+)$/i.exec(range) : null;
+  const suffix = match?.[3] === undefined ? undefined : Number(match[3]);
+  let start = Number(match?.[1] ?? 0);
+  const limit = match?.[2] ? Number(match[2]) : Number.MAX_SAFE_INTEGER;
+  if (
+    (range && !match) ||
+    !Number.isSafeInteger(start) ||
+    !Number.isSafeInteger(limit) ||
+    limit < start ||
+    (suffix !== undefined && (!Number.isSafeInteger(suffix) || suffix <= 0))
+  ) {
+    throw new RelayError(
+      416,
+      "invalid-seek-range",
+      undefined,
+      undefined,
+      entry.representation ? "bytes */" + entry.representation.total : undefined,
+    );
+  }
+
+  if (head || (suffix !== undefined && !entry.representation)) {
+    await openRelayChunk(entry, 0, 0, true, upstream);
+  }
+  const pinned = entry.representation;
+  if (suffix !== undefined && pinned) start = Math.max(0, pinned.total - suffix);
+  if (pinned && start >= pinned.total) {
+    throw new RelayError(
+      416,
+      "unsatisfiable-range",
+      undefined,
+      undefined,
+      "bytes */" + pinned.total,
+    );
+  }
+  const first = head
+    ? undefined
+    : await openRelayChunk(
+        entry,
+        start,
+        Math.min(limit, start + (entry.chunkSize - 1)),
+        false,
+        upstream,
+      );
+  const { total, type, etag } = first?.representation ?? pinned!;
+  const end = Math.min(limit, total - 1);
+  const headers = new Headers({
+    "content-type": type ?? "audio/mp4",
+    "content-length": String(end - start + 1),
+    "accept-ranges": "bytes",
+  });
+  if (etag) headers.set("etag", etag);
+  if (range) headers.set("content-range", "bytes " + start + "-" + end + "/" + total);
+  if (!first) return new Response(null, { status: 200, headers });
+
+  let initialBytes = first.bytes;
+  let offset = first.end + 1;
+  const body = new ReadableStream<Uint8Array>(
+    {
+      async pull(stream) {
+        signal.throwIfAborted();
+        if (initialBytes) {
+          stream.enqueue(initialBytes);
+          initialBytes = null;
+        } else if (offset <= end) {
+          const chunk = await openRelayChunk(
+            entry,
+            offset,
+            Math.min(end, offset + entry.chunkSize - 1),
+            false,
+            upstream,
+          );
+          if (!signal.aborted) stream.enqueue(chunk.bytes!);
+          offset = chunk.end + 1;
+        }
+        if (offset > end && !signal.aborted) stream.close();
+      },
+      cancel() {
+        controller.abort();
+      },
+    },
+    { highWaterMark: 0 },
+  );
+  return new Response(body, { status: range ? 206 : 200, headers });
+};
+
+/**
+ * 为独立的原生 Range 请求组装 206 响应
+ * @param urls - 主直链和同表示候选
+ * @param options - 字节范围、上游请求头、取消信号和测试分片大小
+ * @returns 带完整 Range 语义的响应
  */
 export const fetchYTMusicSeekRange = async (
   urls: readonly string[],
-  options: {
-    range: string;
-    headers?: Record<string, string>;
-    signal?: AbortSignal;
-    chunkSize?: number;
-  },
+  options: RelayOptions & { range: string; chunkSize?: number },
 ): Promise<Response> => {
-  const match = /^bytes=(\d+)-(\d*)$/i.exec(options.range);
-  const suffix = /^bytes=-(\d+)$/i.exec(options.range);
-  let chunkSize = options.chunkSize ?? 1024 * 1024;
-  const minChunkSize = Math.min(chunkSize, 64 * 1024);
-  if (!Number.isSafeInteger(chunkSize) || chunkSize <= 0 || chunkSize > 1024 * 1024) {
-    throw new Error("Invalid YouTube Music seek chunk size");
+  const chunkSize = options.chunkSize ?? RELAY_CHUNK_BYTES;
+  if (!Number.isSafeInteger(chunkSize) || chunkSize <= 0 || chunkSize > RELAY_CHUNK_BYTES) {
+    throw new RelayError(502, "invalid-seek-chunk-size");
   }
-  if (!match && !suffix) throw new Error("Invalid YouTube Music seek Range");
-  let start = match ? Number(match[1]) : 0;
-  const limit = match && match[2] ? Number(match[2]) : undefined;
-  if (
-    !Number.isSafeInteger(start) ||
-    (limit !== undefined && (!Number.isSafeInteger(limit) || limit < start))
-  ) {
-    throw new Error("Invalid YouTube Music seek Range");
-  }
-  if (suffix) {
-    const size = Number(suffix[1]);
-    if (!Number.isSafeInteger(size) || size <= 0) {
-      throw new Error("Invalid YouTube Music suffix Range");
-    }
-    const probe = await fetchTrustedYTMusicStreamWithFallbacks(urls, {
-      method: "GET",
-      headers: { ...options.headers, Range: "bytes=0-0" },
-      signal: options.signal,
-    });
-    const probeRange = parseContentRange(probe.headers.get("content-range"));
-    await probe.body?.cancel().catch(() => {});
-    if (probe.status !== 206 || !probeRange || probeRange.start !== 0) {
-      throw new Error("Invalid YouTube Music suffix metadata");
-    }
-    start = Math.max(0, probeRange.total - size);
-  }
-  const requestAdaptiveRange = async (
-    offset: number,
-    upperBound: number,
-  ): Promise<{ response: Response; last: number }> => {
-    let last = upperBound;
-    while (true) {
-      try {
-        const response = await fetchTrustedYTMusicStreamWithFallbacks(urls, {
-          method: "GET",
-          headers: { ...options.headers, Range: "bytes=" + offset + "-" + last },
-          signal: options.signal,
-        });
-        return { response, last };
-      } catch (error) {
-        // The multi-URL helper rejects HTTP 403, rather than returning a Response.
-        if (
-          options.signal?.aborted ||
-          !(error instanceof Error) ||
-          error.message !== "HTTP 403" ||
-          chunkSize <= minChunkSize
-        ) {
-          throw error;
-        }
-        chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
-        last = Math.min(upperBound, offset + chunkSize - 1);
-      }
-    }
-  };
-
-  const firstEnd = Math.min(limit ?? Number.MAX_SAFE_INTEGER, start + chunkSize - 1);
-  const { response: first, last: firstActualEnd } = await requestAdaptiveRange(start, firstEnd);
-  const initialRange = parseContentRange(first.headers.get("content-range"));
-  if (
-    first.status !== 206 ||
-    !initialRange ||
-    initialRange.start !== start ||
-    initialRange.end > firstActualEnd ||
-    !first.body
-  ) {
-    await first.body?.cancel().catch(() => {});
-    throw new Error("Invalid YouTube Music seek response Range");
-  }
-  const end = Math.min(limit ?? initialRange.total - 1, initialRange.total - 1);
-  const totalLength = end - start + 1;
-  if (totalLength <= 0) {
-    await first.body.cancel().catch(() => {});
-    throw new Error("Invalid YouTube Music seek length");
-  }
-  const headers = new Headers({
-    "content-type": first.headers.get("content-type") ?? "audio/mp4",
-    "content-length": String(totalLength),
-    "content-range": "bytes " + start + "-" + end + "/" + initialRange.total,
-    "accept-ranges": "bytes",
-  });
-  const firstBody = first.body;
-  const wholeLength = initialRange.total;
-  let offset = initialRange.end + 1;
-  const stream = Readable.from(
-    (async function* () {
-      yield* Readable.fromWeb(firstBody as never);
-      while (offset <= end) {
-        const last = Math.min(end, offset + chunkSize - 1);
-        const { response, last: actualLast } = await requestAdaptiveRange(offset, last);
-        const chunkRange = parseContentRange(response.headers.get("content-range"));
-        if (
-          response.status !== 206 ||
-          !chunkRange ||
-          chunkRange.start !== offset ||
-          chunkRange.end > actualLast ||
-          chunkRange.total !== wholeLength ||
-          !response.body
-        ) {
-          await response.body?.cancel().catch(() => {});
-          throw new Error("Invalid YouTube Music follow-up seek Range");
-        }
-        yield* Readable.fromWeb(response.body as never);
-        offset = chunkRange.end + 1;
-      }
-    })(),
-    { objectMode: false, signal: options.signal },
-  );
-  return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
-    status: 206,
-    headers,
-  });
+  return serveRelayRange({ urls: relayCandidates(urls), chunkSize }, options);
 };
 
 /**
- * 原生引擎可能使用普通 GET、HEAD 或无界的 bytes=0-。部分 YouTube 客户端
- * 只接受含结束位置的 Range，因此首播使用已经验证的有界分块重组路径。
+ * 为独立的 relay 请求构造 GET、HEAD 或 206 响应
+ * @param urls - 主直链和同表示候选
+ * @param options - 原生请求参数
+ * @returns 校验后的媒体响应
  */
 export const fetchYTMusicRelayResponse = async (
   urls: readonly string[],
-  options: {
-    method?: "GET" | "HEAD";
-    range?: string;
-    headers?: Record<string, string>;
-    signal?: AbortSignal;
-  } = {},
-): Promise<Response> => {
-  if (urls.length === 0) throw new Error("No YouTube Music stream URLs");
-  if (options.method === "HEAD") {
-    // 只用一个字节查询完整长度，避免向上游发送无 Range 的 HEAD。
-    const probe = await fetchTrustedYTMusicStreamWithFallbacks(urls, {
-      method: "GET",
-      headers: { ...options.headers, Range: "bytes=0-0" },
-      signal: options.signal,
-    });
-    const range = parseContentRange(probe.headers.get("content-range"));
-    await probe.body?.cancel().catch(() => {});
-    if (probe.status !== 206 || !range || range.start !== 0) {
-      throw new Error("Invalid YouTube Music HEAD metadata response");
-    }
-    return new Response(null, {
-      status: 200,
-      headers: {
-        "content-type": probe.headers.get("content-type") ?? "audio/mp4",
-        "content-length": String(range.total),
-        "accept-ranges": "bytes",
-      },
-    });
-  }
-  if (!options.range || /^bytes=0-$/i.test(options.range)) {
-    // iOS 签名直链可能仅支持 64 KiB 的有界字节请求。动态缩小分片，
-    // 再按原生解码器请求恢复 HTTP Range 语义，避免 RangeUnavailable。
-    const stream = await fetchYTMusicDownloadStream(urls[0], {
-      signal: options.signal,
-      chunkSize: 1024 * 1024,
-      paceMs: 0,
-    });
-    const responseHeaders = new Headers(stream.headers);
-    responseHeaders.set("accept-ranges", "bytes");
-    if (!options.range) return new Response(stream.body, { status: 200, headers: responseHeaders });
-    const fullLength = Number(responseHeaders.get("content-length"));
-    if (!Number.isSafeInteger(fullLength) || fullLength <= 0) {
-      await stream.body?.cancel().catch(() => {});
-      throw new Error("Invalid YouTube Music reconstructed audio length");
-    }
-    responseHeaders.set("content-range", "bytes 0-" + (fullLength - 1) + "/" + fullLength);
-    return new Response(stream.body, { status: 206, headers: responseHeaders });
-  }
-  return fetchYTMusicSeekRange(urls, {
-    range: options.range,
-    headers: options.headers,
-    signal: options.signal,
-  });
-};
+  options: RelayOptions = {},
+): Promise<Response> =>
+  serveRelayRange({ urls: relayCandidates(urls), chunkSize: RELAY_CHUNK_BYTES }, options);
 
 /**
  * 启动按需本机回环代理服务器，隔离 YTM 音频流代理策略，避免修改全局原生引擎代理
@@ -628,7 +873,7 @@ const ensureRelayServer = async (): Promise<number> => {
           res.writeHead(405, { Allow: "GET, HEAD" }).end();
           return;
         }
-        const upstream = await fetchYTMusicRelayResponse(entry.urls, {
+        const upstream = await serveRelayRange(entry, {
           method: req.method,
           range: typeof req.headers.range === "string" ? req.headers.range : undefined,
           headers: upstreamHeaders,
@@ -636,7 +881,13 @@ const ensureRelayServer = async (): Promise<number> => {
         });
 
         const forwardHeaders: Record<string, string> = {};
-        for (const header of ["content-type", "content-length", "content-range", "accept-ranges"]) {
+        for (const header of [
+          "content-type",
+          "content-length",
+          "content-range",
+          "accept-ranges",
+          "etag",
+        ]) {
           const val = upstream.headers.get(header);
           if (val) forwardHeaders[header] = val;
         }
@@ -648,9 +899,27 @@ const ensureRelayServer = async (): Promise<number> => {
         }
 
         await pipeline(Readable.fromWeb(upstream.body as never), res);
-      } catch {
-        if (!res.headersSent && !res.destroyed) res.writeHead(502);
-        res.end();
+      } catch (error) {
+        const failure = error instanceof RelayError ? error : undefined;
+        if (failure) {
+          coreLog.warn(
+            "[ytmusic] relay " +
+              (res.headersSent ? "body" : "open") +
+              " failed: " +
+              failure.message,
+          );
+        }
+        if (!res.headersSent && !res.destroyed) {
+          const headers: Record<string, string> = {};
+          if (failure) {
+            headers["X-YTMusic-Relay-Error"] = failure.kind;
+            if (failure.unsatisfiedRange) headers["Content-Range"] = failure.unsatisfiedRange;
+            if (failure.retryAfter) headers["Retry-After"] = failure.retryAfter;
+          }
+          res.writeHead(failure?.status ?? 502, headers).end();
+        } else if (!res.destroyed) {
+          res.destroy();
+        }
       } finally {
         release?.();
       }
@@ -688,14 +957,7 @@ export const createYTMusicStreamRelayUrl = async (
   videoId?: string,
 ): Promise<string> => {
   const cached = streamMetaCache.get(primaryUrl);
-  const urls = Array.from(
-    new Set(
-      [primaryUrl, ...fallbacks, ...(cached?.fallbacks ?? [])].filter(isTrustedAudioStreamUrl),
-    ),
-  );
-  if (urls.length === 0) {
-    throw new Error("Blocked untrusted YouTube Music media URL");
-  }
+  const urls = relayCandidates([primaryUrl, ...fallbacks, ...(cached?.fallbacks ?? [])]);
   const port = await ensureRelayServer();
   const id = crypto.randomBytes(12).toString("hex");
   if (registeredStreams.size >= MAX_REGISTERED_STREAMS) {
@@ -704,6 +966,9 @@ export const createYTMusicStreamRelayUrl = async (
   }
   registeredStreams.set(id, {
     urls,
+    chunkSize: RELAY_CHUNK_BYTES,
+    expiresAt: cached?.expiresAt,
+    contentLength: cached?.contentLength,
     clientId: cached?.clientId,
     videoId: videoId ?? cached?.videoId,
   });

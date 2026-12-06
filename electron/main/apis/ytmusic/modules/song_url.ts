@@ -132,19 +132,31 @@ export const song_url = async (params: YTMParams): Promise<YTMSongUrlResponse> =
       if (ranked.length > 0) {
         const [primary, ...rest] = ranked;
         const expiresAt = computeExpiresAt(res.streamingData?.expiresInSeconds);
-        const fallbacks = rest.slice(0, 3).map((item) => item.url);
+        const fallbacks = rest
+          .filter(
+            (item) =>
+              primary.itag !== undefined &&
+              item.itag === primary.itag &&
+              item.mimeType === primary.mimeType &&
+              primary.contentLength !== undefined &&
+              item.contentLength === primary.contentLength,
+          )
+          .slice(0, 3)
+          .map((item) => item.url);
         rememberYTMusicStreamMeta(primary.url, {
           fallbacks,
+          contentLength: primary.contentLength,
           expiresAt,
           clientId,
           videoId,
           level,
           preferContainer,
         });
+        const { itag: _itag, ...audio } = primary;
         return {
           code: 200,
           data: {
-            ...primary,
+            ...audio,
             expiresAt,
             fallbacks,
             client: clientId,

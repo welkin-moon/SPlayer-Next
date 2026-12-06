@@ -84,6 +84,7 @@ export interface InnerTubePlayerResponse {
 }
 
 export interface SelectedAudioStream {
+  itag?: number;
   url: string;
   mimeType: string;
   bitrate: number;

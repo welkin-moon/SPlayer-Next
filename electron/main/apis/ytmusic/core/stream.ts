@@ -15,6 +15,7 @@ const TARGET_BITRATE_CAP: Record<YTMQualityLevel, number> = {
 };
 
 interface ParsedAudioFormat {
+  itag?: number;
   url: string;
   mimeType: string;
   bitrate: number;
@@ -80,6 +81,7 @@ const parseCandidate = (fmt: InnerTubeAdaptiveFormat): ParsedAudioFormat | null 
   const contentLength = fmt.contentLength ? Number(fmt.contentLength) : undefined;
   const audioSampleRate = fmt.audioSampleRate ? Number(fmt.audioSampleRate) : undefined;
   return {
+    itag: fmt.itag,
     url: fmt.url,
     mimeType: fmt.mimeType,
     bitrate,
@@ -134,7 +136,18 @@ export const pickAudioFormats = (
   overflow.sort((a, b) => compareContainer(a, b) || a.bitrate - b.bitrate || b.score - a.score);
 
   return [...eligible, ...overflow].map(
-    ({ url, mimeType, bitrate, contentLength, audioSampleRate, audioChannels, codec, ext }) => ({
+    ({
+      itag,
+      url,
+      mimeType,
+      bitrate,
+      contentLength,
+      audioSampleRate,
+      audioChannels,
+      codec,
+      ext,
+    }) => ({
+      itag,
       url,
       mimeType,
       bitrate,

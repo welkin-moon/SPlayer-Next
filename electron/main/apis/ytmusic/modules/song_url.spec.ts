@@ -28,7 +28,7 @@ describe("ytmusic song_url client fallback", () => {
     mocks.getSessionCookies.mockReturnValue({});
   });
 
-  it("falls back from ANDROID_VR to IOS and returns expiresAt + fallbacks", async () => {
+  it("falls back from ANDROID_VR to IOS and keeps only equivalent format candidates", async () => {
     mocks.requestInnerTube
       .mockResolvedValueOnce({
         playabilityStatus: { status: "LOGIN_REQUIRED", reason: "Sign in" },
@@ -41,6 +41,13 @@ describe("ytmusic song_url client fallback", () => {
             {
               itag: 140,
               url: "https://rr2---sn-test.googlevideo.com/videoplayback?id=ios-m4a",
+              mimeType: 'audio/mp4; codecs="mp4a.40.2"',
+              averageBitrate: 128_000,
+              contentLength: "3000000",
+            },
+            {
+              itag: 140,
+              url: "https://rr3---sn-test.googlevideo.com/videoplayback?id=ios-m4a",
               mimeType: 'audio/mp4; codecs="mp4a.40.2"',
               averageBitrate: 128_000,
               contentLength: "3000000",
@@ -74,7 +81,7 @@ describe("ytmusic song_url client fallback", () => {
         url: "https://rr2---sn-test.googlevideo.com/videoplayback?id=ios-m4a",
         ext: "m4a",
         client: "IOS",
-        fallbacks: ["https://rr2---sn-test.googlevideo.com/videoplayback?id=ios-opus-64"],
+        fallbacks: ["https://rr3---sn-test.googlevideo.com/videoplayback?id=ios-m4a"],
       },
     });
     expect(typeof res.data?.expiresAt).toBe("number");
