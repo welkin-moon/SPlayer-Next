@@ -58,12 +58,39 @@ describe("NetEase master availability (verified, not inferred from Hi-Res)", () 
     expect(mockSongUrl).not.toHaveBeenCalled();
   });
 
-  it("caps the metadata-only probe at one batch of 50 tracks", async () => {
-    mockSongUrl.mockResolvedValue({ data: [] });
+  it("checks all catalogue items in bounded batches, including songs after the first 50", async () => {
+    const masterEntry = (id: number) => ({
+      id,
+      url: "https://example.test/master.flac",
+      level: "jymaster",
+      freeTrialInfo: null,
+    });
+    mockSongUrl
+      .mockResolvedValueOnce({ data: Array.from({ length: 50 }, (_, id) => masterEntry(id)) })
+      .mockResolvedValueOnce({ data: [masterEntry(50), masterEntry(51)] });
     const tracks = Array.from({ length: 52 }, (_, id) => createTrack(String(id)));
-    await withVerifiedNeteaseMaster(tracks);
-    const args = mockSongUrl.mock.calls[0][0];
-    expect(args.id.split(",")).toHaveLength(50);
-    expect(mockSongUrl).toHaveBeenCalledTimes(1);
+    const result = await withVerifiedNeteaseMaster(tracks);
+    expect(mockSongUrl.mock.calls.map(([args]) => args.id.split(",").length)).toEqual([50, 2]);
+    expect(result.every((track) => track.availableMaster)).toBe(true);
+  });
+
+  it("isolates a failed batch and records the real Master file size for successful songs", async () => {
+    mockSongUrl.mockRejectedValueOnce(new Error("request timed out")).mockResolvedValueOnce({
+      data: [
+        {
+          id: 50,
+          url: "https://example.test/master.flac",
+          level: "jymaster",
+          freeTrialInfo: null,
+          size: 188_743_680,
+        },
+      ],
+    });
+    const tracks = Array.from({ length: 52 }, (_, id) => createTrack(String(id)));
+    const result = await withVerifiedNeteaseMaster(tracks);
+    expect(result[0].availableMaster).toBeUndefined();
+    expect(result[50].availableMaster).toBe(true);
+    expect(result[50].qualitySizes?.jymaster).toBe(188_743_680);
+    expect(tracks[50].qualitySizes).toBeUndefined();
   });
 });
