@@ -93,7 +93,9 @@ const codecText = computed(() => quality.value?.codec?.toUpperCase() || "--");
 
 /** 音质档位文案 */
 const qualityTierText = computed(() =>
-  quality.value ? t(`settings.songLevel.${getQualityLevel(quality.value)}`) : "--",
+  quality.value && media.track?.source !== "ytmusic"
+    ? t(`settings.songLevel.${getQualityLevel(quality.value)}`)
+    : "--",
 );
 
 /** 当前实际加载音源的精确文件大小（未得到可靠响应时明确显示未知）。 */

@@ -9,7 +9,11 @@ import { useProgressLyric } from "@/composables/useProgressLyric";
 import * as player from "@/core/player";
 import { volumeGainToPosition, volumePositionToGain } from "@/utils/volume";
 import { getValidArtists } from "@shared/utils/track";
-import { getHighestKnownQualityLabel, isLosslessQuality } from "@/utils/quality";
+import {
+  getHighestKnownQualityLabel,
+  getPlaybackQualityLabel,
+  isLosslessQuality,
+} from "@/utils/quality";
 import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useDownload } from "@/composables/useDownload";
 import { useTrackMenu } from "@/composables/useTrackMenu";
@@ -57,7 +61,17 @@ const goToArtist = (artist: Artist): void => {
   if (navigateToResource(artistTarget(artist))) setPlayerExpanded(false);
 };
 
-const quality = computed(() => media.detail?.quality ?? displayTrack.value?.quality);
+const quality = computed(() =>
+  status.currentSource ? (media.track?.quality ?? media.detail?.quality) : undefined,
+);
+const catalogLabel = computed(() =>
+  displayTrack.value?.source === "ytmusic"
+    ? undefined
+    : getHighestKnownQualityLabel(displayTrack.value),
+);
+const playbackQualityLabel = computed(() =>
+  getPlaybackQualityLabel(displayTrack.value?.source, quality.value, status.resolvedQualityLevel),
+);
 
 const volumePosition = computed(() => volumeGainToPosition(status.volume));
 
@@ -73,7 +87,11 @@ const {
 } = usePlaylistPicker();
 
 const { enqueue: enqueueDownload } = useDownload();
-const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(media, "track"), {
+const {
+  items: menuItems,
+  handleSelect: onMenuSelect,
+  menuOpen,
+} = useTrackMenu(toRef(media, "track"), {
   hidePlayActions: true,
   onAddToPlaylist: (track) => openPicker([track]),
   onDownload: (track, quality) => void enqueueDownload(track, { quality }),
@@ -135,6 +153,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         side="top"
         align="end"
         @select="onMenuSelect"
+        @update:open="menuOpen = $event"
       >
         <template #trigger>
           <SButton type="cover" variant="secondary" circle :size="32">
@@ -168,6 +187,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
           :quality="quality"
           :track="displayTrack"
           :disabled="status.transitioning || !quality"
+          :note="catalogLabel ? t('quality.catalogHighest', { quality: catalogLabel }) : undefined"
           cover
           clickable
         >
@@ -189,7 +209,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
             >
               <template v-if="quality">
                 <IconSpLossless v-if="isLosslessQuality(quality)" class="text-[1.2em]" />
-                {{ getHighestKnownQualityLabel(displayTrack) }}
+                {{ playbackQualityLabel }}
               </template>
             </span>
             <Transition

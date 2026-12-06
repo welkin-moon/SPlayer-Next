@@ -177,7 +177,8 @@ export const getAvailableQualityLevels = (
   if (isNeteaseOrGlobal) {
     return order === "desc" ? QUALITY_LEVELS_DESC : ONLINE_QUALITY_LEVELS;
   }
-  return order === "desc" ? PLUGIN_QUALITY_ORDER_DESC : PLUGIN_QUALITY_ORDER;
+  const levels = order === "desc" ? PLUGIN_QUALITY_ORDER_DESC : PLUGIN_QUALITY_ORDER;
+  return source === "kugou" ? levels.filter((level) => level !== "sq") : levels;
 };
 
 /**
@@ -192,6 +193,7 @@ export const getEffectiveQualityLevel = (
 ): QualityLevel => {
   const normalized = normalizePersistedQualityLevel(level);
   if (source === "ytmusic") return normalizeYTMusicQuality(normalized);
+  if (source === "kugou" && normalized === "sq") return "lq";
   return !source || source === "netease" ? normalized : toPluginQuality(normalized);
 };
 
@@ -221,6 +223,24 @@ export const getQualityLevel = (quality: AudioQuality | undefined): QualityLevel
  */
 export const getQualityLabel = (quality: AudioQuality | undefined): string =>
   QUALITY_LABELS[getQualityLevel(quality)];
+
+/**
+ * 格式化已加载音源的徽标，YTM 用实际编码显示
+ * @param source - 曲目来源
+ * @param quality - 已加载音源的解码信息
+ * @param level - 已加载音源的实际档位
+ * @returns 可显示的短标签，信息不足时返回 undefined
+ */
+export const getPlaybackQualityLabel = (
+  source: TrackSource | undefined,
+  quality: AudioQuality | undefined,
+  level: QualityLevel | null,
+): string | undefined => {
+  if (source === "ytmusic") {
+    return quality?.codec && quality.codec !== "unknown" ? quality.codec.toUpperCase() : undefined;
+  }
+  return level ? QUALITY_LABELS[level] : undefined;
+};
 
 /**
  * 取音质等级完整文案

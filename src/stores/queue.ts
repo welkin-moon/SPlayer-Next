@@ -1,3 +1,4 @@
+import { getTrackUniqueKey, isSameTrackIdentity } from "@/utils/trackIdentity";
 import localforage from "localforage";
 import type { PlaybackContext, PlaybackQueueItem, Track } from "@shared/types/player";
 
@@ -109,24 +110,24 @@ export const insertManyToQueue = (
 };
 
 /**
- * 按 id 替换队列中的曲目数据（标签编辑后同步显示）
+ * 按完整曲目身份替换队列中的曲目数据（标签编辑后同步显示）
  * @param updates - 更新后的 Track 列表
  */
 export const updateQueueTracks = (updates: readonly Track[]): void => {
   if (updates.length === 0) return;
-  const byId = new Map(updates.map((item) => [item.id, item]));
+  const byIdentity = new Map(updates.map((item) => [getTrackUniqueKey(item), item]));
   const touched =
-    queueEntries.value.some((item) => byId.has(item.track.id)) ||
-    (originalQueue.value?.some((item) => byId.has(item.track.id)) ?? false);
+    queueEntries.value.some((item) => byIdentity.has(getTrackUniqueKey(item.track))) ||
+    (originalQueue.value?.some((item) => byIdentity.has(getTrackUniqueKey(item.track))) ?? false);
   if (!touched) return;
   queueEntries.value = queueEntries.value.map((item) => ({
     ...item,
-    track: byId.get(item.track.id) ?? item.track,
+    track: byIdentity.get(getTrackUniqueKey(item.track)) ?? item.track,
   }));
   if (originalQueue.value) {
     originalQueue.value = originalQueue.value.map((item) => ({
       ...item,
-      track: byId.get(item.track.id) ?? item.track,
+      track: byIdentity.get(getTrackUniqueKey(item.track)) ?? item.track,
     }));
   }
   save();
@@ -147,7 +148,7 @@ export const updateQueueItem = (index: number, track: Track, context?: PlaybackC
   queueEntries.value = next;
   if (originalQueue.value) {
     originalQueue.value = originalQueue.value.map((item) =>
-      item.track.id === previous.track.id ? replacement : item,
+      isSameTrackIdentity(item.track, previous.track) ? replacement : item,
     );
   }
   save();
@@ -184,7 +185,9 @@ export const removeFromQueue = (index: number): void => {
   next.splice(index, 1);
   queueEntries.value = next;
   if (originalQueue.value) {
-    const origIdx = originalQueue.value.findIndex((item) => item.track.id === removed.track.id);
+    const origIdx = originalQueue.value.findIndex((item) =>
+      isSameTrackIdentity(item.track, removed.track),
+    );
     if (origIdx !== -1) {
       const nextOrig = [...originalQueue.value];
       nextOrig.splice(origIdx, 1);
@@ -240,15 +243,15 @@ export const shuffleQueue = (keepIndex: number): void => {
 
 /**
  * 取消洗牌：用 originalQueue 恢复队列顺序，清除备份
- * @param currentTrackId - 当前播放歌曲的 ID，用于在原始队列中定位
+ * @param currentTrack - 当前播放歌曲的身份，用于在原始队列中定位
  * @returns 该歌曲在原始队列中的新索引（供调用方更新播放位置）
  */
-export const unshuffleQueue = (currentTrackId: string): number => {
+export const unshuffleQueue = (currentTrack: Track | string): number => {
   if (!originalQueue.value) return 0;
   queueEntries.value = [...originalQueue.value];
   originalQueue.value = null;
   save();
-  const idx = queueEntries.value.findIndex((item) => item.track.id === currentTrackId);
+  const idx = findTrackIndex(currentTrack);
   return idx !== -1 ? idx : 0;
 };
 
@@ -272,9 +275,11 @@ export const getQueueItem = (index: number): PlaybackQueueItem | null => {
 
 /**
  * 根据 ID 查找 Track 在队列中的索引
- * @param trackId - 歌曲 ID
+ * @param track - 曲目身份或旧入口传入的歌曲 ID
  * @returns 索引位置，未找到返回 -1
  */
-export const findTrackIndex = (trackId: string): number => {
-  return queueEntries.value.findIndex((item) => item.track.id === trackId);
+export const findTrackIndex = (track: Track | string): number => {
+  return queueEntries.value.findIndex((item) =>
+    typeof track === "string" ? item.track.id === track : isSameTrackIdentity(item.track, track),
+  );
 };

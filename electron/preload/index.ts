@@ -51,7 +51,7 @@ import type {
   PlaylistUpdateInput,
 } from "@shared/types/playlist";
 import type { CjkTransformMode } from "@shared/types/opencc";
-import type { DownloadTrackIdentity } from "@shared/types/download";
+import type { DownloadedAudio, DownloadTrackIdentity } from "@shared/types/download";
 import type {
   AutoMixComponentStatus,
   AutoMixComponentId,
@@ -667,7 +667,7 @@ const api = {
     clearFinished: () => ipcRenderer.invoke("download:clearFinished"),
     // 拉取全部任务
     list: () => ipcRenderer.invoke("download:list"),
-    lookup: (track: DownloadTrackIdentity): Promise<string | null> =>
+    lookup: (track: DownloadTrackIdentity): Promise<DownloadedAudio | null> =>
       ipcRenderer.invoke("download:lookup", track),
     // 选择下载目录
     pickDir: () => ipcRenderer.invoke("download:pickDir"),

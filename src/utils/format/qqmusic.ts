@@ -30,21 +30,22 @@ const qqTrackFee = (song: QMSong): TrackFee => {
  * @returns 音质和对应文件大小
  */
 const qqTrackQuality = (song: QMSong): { quality: AudioQuality; fileSize: number } | undefined => {
-  const durationSeconds = song.duration / 1000;
   const create = (
     codec: string,
     fileSize: number,
     bitRate: number,
-    bitsPerSample: number,
-    sampleRate = 44100,
+    level: NonNullable<AudioQuality["level"]>,
+    bitsPerSample = 0,
+    sampleRate = 0,
   ) => ({
     fileSize,
     quality: {
       codec,
       sampleRate,
-      channels: 2,
+      channels: 0,
       bitsPerSample,
-      bitRate: bitRate || (durationSeconds > 0 ? Math.round((fileSize * 8) / durationSeconds) : 0),
+      bitRate,
+      level,
     },
   });
   if (song.sizeHiRes) {
@@ -52,15 +53,16 @@ const qqTrackQuality = (song: QMSong): { quality: AudioQuality; fileSize: number
       "flac",
       song.sizeHiRes,
       0,
-      song.hiResBitDepth || 24,
-      song.hiResSampleRate || 96000,
+      "hi-res",
+      song.hiResBitDepth || 0,
+      song.hiResSampleRate || 0,
     );
   }
-  if (song.sizeFlac) return create("flac", song.sizeFlac, 0, 16);
-  if (song.sizeApe) return create("ape", song.sizeApe, 0, 16);
-  if (song.size320) return create("mp3", song.size320, 320000, 16);
-  if (song.sizeOgg) return create("ogg", song.sizeOgg, 0, 16);
-  if (song.size128) return create("mp3", song.size128, 128000, 16);
+  if (song.sizeFlac) return create("flac", song.sizeFlac, 0, "lossless");
+  if (song.sizeApe) return create("ape", song.sizeApe, 0, "lossless");
+  if (song.size320) return create("mp3", song.size320, 320000, "hq");
+  if (song.sizeOgg) return create("ogg", song.sizeOgg, 0, "sq");
+  if (song.size128) return create("mp3", song.size128, 128000, "lq");
   return undefined;
 };
 
@@ -80,6 +82,11 @@ const extractQQQualitySizes = (song: QMSong): QualityFileSizes | undefined => {
   return Object.keys(sizes).length > 0 ? sizes : undefined;
 };
 
+/**
+ * 将 QQ 目录歌曲转换为曲目，保留平台声明的档位与已知规格
+ * @param song - QQ 目录歌曲
+ * @returns 曲目及目录音质信息
+ */
 export const qqSongToTrack = (song: QMSong): Track => {
   const cover = song.cover || (song.albumMid ? qqAlbumCover(song.albumMid) : undefined);
   const audio = qqTrackQuality(song);
@@ -101,6 +108,7 @@ export const qqSongToTrack = (song: QMSong): Track => {
     duration: song.duration ?? 0,
     quality: audio?.quality,
     qualitySizes: extractQQQualitySizes(song),
+    ...(audio?.quality.level === "hi-res" ? { qualitySpecs: { "hi-res": audio.quality } } : {}),
     fileSize: audio?.fileSize,
     fee: qqTrackFee(song),
     explicit: song.explicit || undefined,

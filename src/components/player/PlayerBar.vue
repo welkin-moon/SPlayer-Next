@@ -40,7 +40,11 @@ const {
 
 /** 歌曲菜单 */
 const { enqueue: enqueueDownload } = useDownload();
-const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(media, "track"), {
+const {
+  items: menuItems,
+  handleSelect: onMenuSelect,
+  menuOpen,
+} = useTrackMenu(toRef(media, "track"), {
   hidePlayActions: true,
   onAddToPlaylist: (track) => openPicker([track]),
   onDownload: (track, quality) => void enqueueDownload(track, { quality }),
@@ -83,6 +87,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
                 side="top"
                 align="start"
                 @select="onMenuSelect"
+                @update:open="menuOpen = $event"
               >
                 <template #trigger>
                   <SButton
@@ -169,6 +174,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
               side="top"
               align="start"
               @select="onMenuSelect"
+              @update:open="menuOpen = $event"
             >
               <template #trigger>
                 <SButton

@@ -5,7 +5,7 @@ import type { DownloadTask } from "@shared/types/download";
 
 const state = vi.hoisted(() => ({ db: null as DatabaseSync | null }));
 vi.mock("./index", () => ({ getDb: () => state.db }));
-import { listCompletedPaths, upsert } from "./downloads";
+import { clearPathQuality, listCompletedPaths, upsert } from "./downloads";
 
 describe("下载记录精确查询", () => {
   beforeEach(() => {
@@ -22,7 +22,8 @@ describe("下载记录精确查询", () => {
     const task: DownloadTask = {
       taskId: "older",
       status: "done",
-      qualityLevel: "hq",
+      qualityLevel: "jymaster",
+      resolvedQualityLevel: "hq",
       received: 1,
       total: 1,
       createdAt: 1,
@@ -35,6 +36,7 @@ describe("下载记录精确查询", () => {
       ...task,
       taskId: "newer",
       qualityLevel: "lossless",
+      resolvedQualityLevel: "lossless",
       finishedAt: 2,
       filePath: "newer.flac",
     });
@@ -43,10 +45,19 @@ describe("下载记录精确查询", () => {
     upsert({ ...task, taskId: "pending", status: "downloading" });
     upsert({ ...task, taskId: "failed", status: "failed" });
     upsert({ ...task, taskId: "no-path", filePath: undefined });
-    expect(listCompletedPaths(task.track)).toEqual(["newer.flac", "older.flac"]);
+    upsert({
+      ...task,
+      taskId: "legacy",
+      resolvedQualityLevel: undefined,
+      filePath: "legacy.flac",
+      finishedAt: 3,
+    });
+    expect(listCompletedPaths(task.track)).toEqual(["legacy.flac", "newer.flac", "older.flac"]);
     expect(listCompletedPaths({ ...task.track, qualityLevel: "hq" })).toEqual(["older.flac"]);
     expect(listCompletedPaths({ ...task.track, qualityLevel: "lossless" })).toEqual(["newer.flac"]);
     expect(listCompletedPaths({ ...task.track, qualityLevel: "jymaster" })).toEqual([]);
+    clearPathQuality("newer.flac");
+    expect(listCompletedPaths({ ...task.track, qualityLevel: "lossless" })).toEqual([]);
   });
 
   it("流媒体的同名 ID 不会跨服务器命中", () => {

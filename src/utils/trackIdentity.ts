@@ -29,7 +29,11 @@ export const getTrackSourceKey = (track: Track): string => {
  * @returns 唯一键
  */
 export const getTrackUniqueKey = (track: Track): string =>
-  JSON.stringify([getTrackSourceKey(track), track.id]);
+  JSON.stringify(
+    track.source === "streaming"
+      ? [track.source, track.id, track.serverId, track.originalId, track.serverRevision ?? 0]
+      : [getTrackSourceKey(track), track.id],
+  );
 
 /**
  * 判断两条曲目是否指向同一来源的同一首歌

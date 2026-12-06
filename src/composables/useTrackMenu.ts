@@ -19,10 +19,11 @@ import { isPlatform } from "@shared/types/platform";
 import { isLanClient } from "@/lan/client";
 import { usePluginsStore } from "@/stores/plugins";
 import { useStatusStore } from "@/stores/status";
-import { useDownloadStore } from "@/stores/download";
+import { useDownloadedQualityLevels, useDownloadStore } from "@/stores/download";
 import { useCopyText } from "@/composables/useCopyText";
 import { toast } from "@/composables/useToast";
 import { buildDownloadQualityItems } from "@/composables/useDownload";
+import { isSameTrackIdentity } from "@/utils/trackIdentity";
 import { getTrackShareUrl } from "@/utils/format/shareUrl";
 import { openExternal } from "@/utils/url";
 import IconPlay from "~icons/lucide/play";
@@ -80,7 +81,9 @@ export const useTrackMenu = (
   const status = useStatusStore();
   const settings = useSettingsStore();
   const plugins = usePluginsStore();
+  const menuOpen = ref(false);
   const download = useDownloadStore();
+  const downloadedLevels = useDownloadedQualityLevels(track, menuOpen);
   const media = useMediaStore();
   const { copy } = useCopyText();
   const isPlaylist = options.collectionType === "playlist";
@@ -102,13 +105,16 @@ export const useTrackMenu = (
         label: t("songList.context.playQuality"),
         icon: markRaw(IconPlay),
         show: !!track.value && isPlatform(source) && !track.value.cloud && !isLanClient(),
-        // 没有右键目标时仍会计算菜单项；避免空 track 导致整张搜索列表渲染崩溃。
+
+        // 菜单初始化时 track 仍可能为空；不得令搜索结果列表因提前取 id 而崩溃。
         children: track.value
           ? getAvailableQualityLevels(source, "desc").map((level) => {
               const current = track.value!;
-              const playing =
-                media.track?.id === current.id && media.track.source === current.source;
-              const active = playing ? media.detail?.quality : undefined;
+              const playing = status.currentSource && isSameTrackIdentity(media.track, current);
+              const active =
+                playing && source !== "ytmusic"
+                  ? (media.track?.quality ?? media.detail?.quality)
+                  : undefined;
               const spec =
                 active && getQualityLevel(active) === level
                   ? active
@@ -124,14 +130,7 @@ export const useTrackMenu = (
                     .join(" · ")
                 : "";
               const hint = formatQualitySizeHint(current, level);
-              const downloaded = download.historyTasks.some(
-                (task) =>
-                  task.status === "done" &&
-                  !!task.filePath &&
-                  task.track.source === current.source &&
-                  task.track.id === current.id &&
-                  task.qualityLevel === level,
-              );
+              const downloaded = downloadedLevels.value.has(level);
               return {
                 key: "playQuality:" + level,
                 label: QUALITY_LABELS[level],
@@ -393,5 +392,5 @@ export const useTrackMenu = (
     }
   };
 
-  return { items, handleSelect };
+  return { items, handleSelect, menuOpen };
 };

@@ -25,6 +25,9 @@ export const useStatusStore = defineStore(
     const volume = ref(1);
     /** 当前音源 */
     const currentSource = ref<string | null>(null);
+    /** 实际加载档位与平台选流偏好，随音源提交 */
+    const resolvedQualityLevel = ref<QualityLevel | null>(null);
+    const sourceQualityPreference = ref<QualityLevel | null>(null);
     /** 输出设备 */
     const outputDevices = ref<AudioDevice[]>([]);
     /** 歌曲加载 */
@@ -167,6 +170,8 @@ export const useStatusStore = defineStore(
       duration,
       volume,
       currentSource,
+      resolvedQualityLevel,
+      sourceQualityPreference,
       isPlaying,
       isPaused,
       isLoading,

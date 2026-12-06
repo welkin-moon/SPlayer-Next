@@ -77,7 +77,14 @@ vi.mock("@main/database/downloads", () => ({
   remove: (taskId: string) => state.dbTasks.delete(taskId),
   clearFinished: vi.fn(),
   listAll: () => [...state.dbTasks.values()],
-  listCompletedPaths: () => [],
+  listCompletedAudio: () =>
+    [...state.dbTasks.values()]
+      .filter((task) => task.filePath)
+      .map((task) => ({
+        filePath: task.filePath,
+        resolvedQualityLevel: task.resolvedQualityLevel,
+      })),
+  clearPathQuality: vi.fn(),
   markInterrupted: vi.fn(),
 }));
 
@@ -164,6 +171,32 @@ describe("下载管理器播放缓存复用与防设备冲突节流", () => {
     await fs.rm(path.dirname(state.downloadDir), { recursive: true, force: true });
   });
 
+  it("历史路径已移动时跳过该条，只返回仍存在的同档文件", async () => {
+    const { lookupDownloadedAudio } = await import("./downloadManager");
+    const { track } = makeRequest();
+    const filePath = path.join(state.cacheDir, "valid.flac");
+    await fs.writeFile(filePath, flacBytes());
+    const task: DownloadTask = {
+      taskId: "missing",
+      track,
+      status: "done",
+      qualityLevel: "lossless",
+      resolvedQualityLevel: "lossless",
+      filePath: path.join(state.cacheDir, "missing.flac"),
+      createdAt: 0,
+      received: 64,
+      total: 64,
+    };
+    state.dbTasks.set(task.taskId, task);
+    expect(await lookupDownloadedAudio({ ...track, qualityLevel: "lossless" })).toBeNull();
+    state.dbTasks.set("valid", { ...task, taskId: "valid", filePath });
+    expect(await lookupDownloadedAudio({ ...track, qualityLevel: "lossless" })).toEqual({
+      filePath,
+      resolvedQualityLevel: "lossless",
+      fileSize: 64,
+    });
+  });
+
   it("等待同曲媒体传输后才解析和下载，保留选中的音频容器", async () => {
     const req = makeRequest({ qualityLevel: "hq" });
     req.track = { ...req.track, id: "trackYTM123", source: "ytmusic" };
@@ -234,7 +267,7 @@ describe("下载管理器播放缓存复用与防设备冲突节流", () => {
     expect(done.filePath).toBe(path.join(state.downloadDir, "周杰伦 - 晴天.flac"));
     expect(done.received).toBe(audio.length);
     expect(fetcher).not.toHaveBeenCalled();
-    expect(state.lookupEntry).toHaveBeenCalledWith("o:netease:1001:lossless");
+    expect(state.lookupEntry).toHaveBeenCalledWith("verified:o:netease:1001:lossless");
 
     const savedBytes = await fs.readFile(done.filePath!);
     expect(savedBytes.equals(audio)).toBe(true);

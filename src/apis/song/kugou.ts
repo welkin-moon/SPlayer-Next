@@ -1,14 +1,15 @@
 import type { Track } from "@shared/types/player";
 import { ErrorCode } from "@shared/types/errors";
-import { toPluginQuality, type QualityLevel } from "@/utils/quality";
+import { ONLINE_QUALITY_LEVELS, toPluginQuality, type QualityLevel } from "@/utils/quality";
 import { kugouCall } from "@/apis/kugou";
 
 export type KugouPlayUrlResult =
-  { available: true; url: string; isTrial: boolean } | { available: false; errorCode: ErrorCode };
+  | { available: true; url: string; isTrial: boolean; level?: QualityLevel; format?: string }
+  | { available: false; errorCode: ErrorCode };
 
 interface SongUrlResponse {
   code: number;
-  data?: { url?: string };
+  data?: { url?: string; level?: string; format?: string };
 }
 
 /**
@@ -29,7 +30,13 @@ export const resolveKugouUrl = async (
       level: toPluginQuality(level),
     });
     if (result.code === 200 && result.data?.url) {
-      return { available: true, url: result.data.url, isTrial: false };
+      return {
+        available: true,
+        url: result.data.url,
+        isTrial: false,
+        level: ONLINE_QUALITY_LEVELS.find((level) => level === result.data?.level),
+        format: result.data.format,
+      };
     }
   } catch (error) {
     console.warn("[kugou] resolve URL failed:", error);

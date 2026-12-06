@@ -641,6 +641,9 @@
     }
   },
   "quality": {
+    "actualPlayback": "Current playback",
+    "catalogHighest": "Highest known tier: {quality}",
+    "selectionPreference": "HQ, SQ and LQ are stream preferences. Codec and bitrate depend on the loaded stream.",
     "outputInfo": "Output Information",
     "outputSection": "Output Information",
     "masterAvailable": "Master available",
@@ -2698,6 +2701,7 @@
     "NETWORK_ERROR": "Failed to reach audio source, check network or try another",
     "NETWORK_TIMEOUT": "Audio source timed out, check network or try another",
     "PLAYBACK_FAILED": "Playback couldn't continue",
+    "QUALITY_UNAVAILABLE": "The selected quality is unavailable for this account or source",
     "URL_RESOLVE_FAILED": "Failed to get playback URL",
     "NO_PLUGIN_AVAILABLE": "No music source plugin available",
     "NETEASE_LOGIN_EXPIRED": "Login expired; switched to guest mode",

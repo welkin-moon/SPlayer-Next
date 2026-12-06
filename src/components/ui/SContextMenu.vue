@@ -17,6 +17,7 @@ const props = withDefaults(
 /** 选择菜单项事件 */
 const emit = defineEmits<{
   select: [key: string];
+  "update:open": [open: boolean];
 }>();
 
 const { zIndex, onOpenChange } = usePopupZIndex();
@@ -49,7 +50,12 @@ const menuItemClass =
 </script>
 
 <template>
-  <ContextMenuRoot @update:open="onOpenChange">
+  <ContextMenuRoot
+    @update:open="
+      onOpenChange($event);
+      emit('update:open', $event);
+    "
+  >
     <ContextMenuTrigger as="div" class="contents">
       <slot />
     </ContextMenuTrigger>
@@ -94,7 +100,14 @@ const menuItemClass =
                       v-if="child.icon"
                       class="size-3.5 opacity-60 shrink-0"
                     />
-                    <span>{{ child.label }}</span>
+                    <span class="flex min-w-0 flex-1 flex-col">
+                      <span>{{ child.label }}</span>
+                      <span v-if="child.details" class="text-xs opacity-70">
+                        {{ child.details }}
+                      </span>
+                    </span>
+                    <span v-if="child.hint" class="text-xs opacity-70">{{ child.hint }}</span>
+                    <IconLucideDownload v-if="child.downloaded" class="size-3.5 shrink-0" />
                   </ContextMenuItem>
                 </template>
               </ContextMenuSubContent>

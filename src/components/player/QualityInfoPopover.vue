@@ -46,7 +46,11 @@ const qualityLevel = computed(() => getQualityLevel(props.quality));
 /** 当前音质短标 */
 const qualityShortLabel = computed(() => getQualityLabel(props.quality));
 /** 档位完整本地化名称 */
-const tierLabel = computed(() => t(`settings.songLevel.${qualityLevel.value}`));
+const tierLabel = computed(() =>
+  props.track?.source === "ytmusic"
+    ? t("quality.actualPlayback")
+    : t(`settings.songLevel.${qualityLevel.value}`),
+);
 /** 编码格式 */
 const codecText = computed(() => props.quality?.codec?.toUpperCase() || "--");
 
@@ -123,7 +127,8 @@ const rows = computed(() => {
             : 'border-t-on-surface/8 text-on-surface-variant/70'
         "
       >
-        {{ note || t("quality.clickForMore") }}
+        <div v-if="note">{{ note }}</div>
+        <div v-if="clickable">{{ t("quality.clickForMore") }}</div>
       </div>
     </div>
     <div

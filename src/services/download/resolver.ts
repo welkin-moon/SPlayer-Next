@@ -54,6 +54,7 @@ const resolvePayload = async (payload: DownloadResolvePayload): Promise<Download
     url: source?.url ?? "",
     declaredFormat: source?.format,
     declaredSize: source?.size,
+    resolvedQualityLevel: source?.level,
     lyricText,
     ttmlText,
   };

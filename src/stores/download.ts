@@ -6,6 +6,9 @@
  */
 
 import type { DownloadTask, DownloadProgress, DownloadStatus } from "@shared/types/download";
+import type { Ref } from "vue";
+import type { QualityLevel } from "@/utils/quality";
+import { isSameTrackIdentity } from "@/utils/trackIdentity";
 import type { Track } from "@shared/types/player";
 import { initDownloadResolver } from "@/services/download/resolver";
 
@@ -107,3 +110,51 @@ export const useDownloadStore = defineStore("download", () => {
     clearFinished,
   };
 });
+
+/**
+ * 菜单打开时查询实际仍在磁盘上的同档文件
+ * @param track - 当前菜单的曲目
+ * @param open - 菜单是否打开
+ * @returns 本轮已验证的档位集合
+ */
+export const useDownloadedQualityLevels = (
+  track: Ref<Track | null | undefined>,
+  open: Ref<boolean>,
+) => {
+  const downloads = useDownloadStore();
+  const levels = shallowRef<ReadonlySet<QualityLevel>>(new Set());
+  watchEffect((onCleanup) => {
+    levels.value = new Set();
+    const current = track.value;
+    if (!open.value || !current) return;
+    void downloads.init().catch(() => undefined);
+    const candidates = new Set<QualityLevel>();
+    for (const task of downloads.historyTasks) {
+      if (
+        task.status === "done" &&
+        task.resolvedQualityLevel &&
+        isSameTrackIdentity(task.track, current)
+      )
+        candidates.add(task.resolvedQualityLevel);
+    }
+    let cancelled = false;
+    onCleanup(() => {
+      cancelled = true;
+    });
+    void Promise.all(
+      Array.from(candidates, async (qualityLevel) => {
+        const file = await window.api.download
+          .lookup({
+            source: current.source,
+            id: current.id,
+            qualityLevel,
+          })
+          .catch(() => null);
+        return file?.resolvedQualityLevel === qualityLevel ? qualityLevel : null;
+      }),
+    ).then((checked) => {
+      if (!cancelled) levels.value = new Set(checked.filter((level) => level !== null));
+    });
+  });
+  return levels;
+};

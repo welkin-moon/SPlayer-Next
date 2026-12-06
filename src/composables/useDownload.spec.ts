@@ -35,7 +35,7 @@ describe("下载音质菜单构建", () => {
     expect(items.find((item) => item.key === "download:lq")?.hint).toBeUndefined();
   });
 
-  it("酷狗与 QQ 曲目仅暴露通用 5 档音质，不展示网易云专属档位", () => {
+  it("酷狗只展示可区分的四档，QQ 保留五档", () => {
     const kugouTrack: Track = {
       id: "hash123",
       source: "kugou",
@@ -50,9 +50,13 @@ describe("下载音质菜单构建", () => {
       "download:hi-res",
       "download:lossless",
       "download:hq",
-      "download:sq",
       "download:lq",
     ]);
     expect(items.find((item) => item.key === "download:lossless")?.hint).toBe("25.0 MB");
+    expect(
+      buildDownloadQualityItems("跟随默认", "download:", { ...kugouTrack, source: "qqmusic" }).map(
+        (item) => item.key,
+      ),
+    ).toContain("download:sq");
   });
 });

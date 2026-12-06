@@ -22,6 +22,8 @@ const QUALITY_MAP: Record<string, QualityLevel> = {
   lq: "128",
 };
 
+const RESOLVED_LEVELS = { "128": "lq", "320": "hq", flac: "lossless", high: "hi-res" } as const;
+
 interface PrivilegeVariant {
   hash?: string;
   level?: number;
@@ -154,7 +156,15 @@ const songUrl: KGModule = async (params) => {
       if (candidate.quality !== preferred) {
         coreLog.info(`[kg-song-url] ${preferred} 不可用，降档至 ${candidate.quality}`);
       }
-      return { code: 200, data: { url: urls[0] } };
+      const level = RESOLVED_LEVELS[candidate.quality];
+      return {
+        code: 200,
+        data: {
+          url: urls[0],
+          level,
+          format: typeof response.extName === "string" ? response.extName : undefined,
+        },
+      };
     }
   }
   return {

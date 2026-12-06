@@ -40,6 +40,7 @@ import type {
   DownloadResolution,
   DownloadTask,
   DownloadTrackIdentity,
+  DownloadedAudio,
   EnqueueResult,
 } from "@shared/types/download";
 
@@ -428,7 +429,7 @@ const tryStageFromSongCache = async (
   // 流媒体下载必须走协议原文件接口并经过下载权限校验，不复用可能转码的播放缓存
   if (req.track.source === "streaming") return null;
   if (store.get("download.reusePlaybackCache") === false) return null;
-  const cacheKey = buildSongCacheKey(req.track, req.qualityLevel);
+  const cacheKey = buildSongCacheKey(req.track, req.qualityLevel, req.track.source !== "ytmusic");
   if (!cacheKey) return null;
 
   const cached =
@@ -670,12 +671,18 @@ const runTask = async (
 
     const finalPath =
       policy === "rename" ? dedupePath(finalNoExt, staged.ext) : `${finalNoExt}${staged.ext}`;
+    if (policy === "overwrite") db.clearPathQuality(finalPath);
     await moveFile(partPath, finalPath);
 
     await writeLyricFiles(req, finalPath);
     const tagOk = await applyTags(req, finalPath);
 
     task.status = "done";
+    task.resolvedQualityLevel = staged.fromCache
+      ? ytmusic
+        ? undefined
+        : req.qualityLevel
+      : req.resolvedQualityLevel;
     task.received = staged.received;
     task.total = staged.total;
     task.filePath = finalPath;
@@ -755,14 +762,18 @@ const enqueueOne = (
     completed = db.listCompletedByQuality(req.qualityLevel);
     completedByQuality?.set(req.qualityLevel, completed);
   }
-  const downloaded = completed.find(
+  const downloaded = completed.some(
     (task) =>
       task.track.source === req.track.source &&
       task.track.id === req.track.id &&
+      !!task.filePath &&
+      fs.existsSync(task.filePath) &&
       (req.track.source !== "streaming" ||
-        (task.track.serverRevision ?? 0) === (req.track.serverRevision ?? 0)),
+        (task.track.serverId === req.track.serverId &&
+          task.track.originalId === req.track.originalId &&
+          (task.track.serverRevision ?? 0) === (req.track.serverRevision ?? 0))),
   );
-  if (downloaded?.filePath && fs.existsSync(downloaded.filePath)) {
+  if (downloaded) {
     return { ok: false, reason: "downloaded" };
   }
   const task: DownloadTask = {
@@ -849,22 +860,30 @@ export const list = (): DownloadTask[] => db.listAll();
 /**
  * 查找仍存在的已下载文件，失效记录继续尝试下一条
  * @param track - 待播放歌曲的身份
- * @returns 最近完成且仍存在的非空文件路径，未命中返回 null
+ * @returns 最近完成且仍存在的非空文件及档位，未命中返回 null
  */
-export const lookupDownloadedFile = async (
+export const lookupDownloadedAudio = async (
   track: DownloadTrackIdentity,
-): Promise<string | null> => {
+): Promise<DownloadedAudio | null> => {
   if (track.source === "local") return null;
-  for (const filePath of db.listCompletedPaths(track)) {
+  for (const audio of db.listCompletedAudio(track)) {
     try {
-      const stat = await fsp.stat(filePath);
-      if (stat.isFile() && stat.size > 0) return filePath;
+      const stat = await fsp.stat(audio.filePath);
+      if (stat.isFile() && stat.size > 0) return { ...audio, fileSize: stat.size };
     } catch {
       // 下载文件可能已被用户移动或删除，保留记录供下载页查看
     }
   }
   return null;
 };
+
+/**
+ * 查询下载文件路径供主进程播放入口使用
+ * @param track - 歌曲身份
+ * @returns 有效路径或 null
+ */
+export const lookupDownloadedFile = async (track: DownloadTrackIdentity): Promise<string | null> =>
+  (await lookupDownloadedAudio(track))?.filePath ?? null;
 
 /** 启动初始化 */
 export const init = async (): Promise<void> => {

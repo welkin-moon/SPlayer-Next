@@ -462,7 +462,11 @@ const { enqueue: enqueueDownload } = useDownload();
 
 /** 右键菜单 */
 const contextTrack = shallowRef<Track | undefined>();
-const { items: contextMenuItems, handleSelect: onContextMenu } = useTrackMenu(contextTrack, {
+const {
+  items: contextMenuItems,
+  handleSelect: onContextMenu,
+  menuOpen,
+} = useTrackMenu(contextTrack, {
   collectionType: props.collectionType,
   canRemove: props.canRemove,
   playbackContext: computed(() => props.playbackContext),
@@ -541,7 +545,11 @@ defineExpose({
 
 <template>
   <div class="relative h-full" @contextmenu.capture="onListContextMenu">
-    <SContextMenu :items="contextMenuItems" @select="onContextMenu">
+    <SContextMenu
+      :items="contextMenuItems"
+      @select="onContextMenu"
+      @update:open="menuOpen = $event"
+    >
       <template #header>
         <div v-if="contextTrack">
           <div class="flex items-center gap-1.5 px-1 py-1">

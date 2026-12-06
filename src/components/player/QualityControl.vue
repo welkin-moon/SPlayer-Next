@@ -6,14 +6,13 @@ import {
   formatQualitySizeHint,
   formatSampleRate,
   getAvailableQualityLevels,
-  getEffectiveQualityLevel,
+  getPlaybackQualityLabel,
   getHighestKnownQualityLabel,
-  getQualityLabel,
   getQualityLevel,
   type QualityLevel,
 } from "@/utils/quality";
 import { useMediaStore } from "@/stores/media";
-import { useDownloadStore } from "@/stores/download";
+import { useDownloadedQualityLevels } from "@/stores/download";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import * as player from "@/core/player";
@@ -23,36 +22,39 @@ withDefaults(defineProps<{ cover?: boolean }>(), { cover: false });
 
 const { t } = useI18n();
 const media = useMediaStore();
-const downloads = useDownloadStore();
 const settings = useSettingsStore();
-onMounted(() => void downloads.init());
 const status = useStatusStore();
 
 /** 下拉框是否展开，展开时禁用悬浮音质卡片避免重叠 */
 const selectOpen = ref(false);
+const downloadedLevels = useDownloadedQualityLevels(toRef(media, "track"), selectOpen);
 
 /** 是否支持切换在线音质 */
 const canSwitchQuality = computed(() => isPlatform(media.track?.source) && !media.track?.cloud);
 
-/** 实际播放音质；详情加载前使用歌曲自身的音质信息 */
-const quality = computed(() => media.detail?.quality ?? media.track?.quality);
-const qualityLabel = computed(
-  () => getHighestKnownQualityLabel(media.track) ?? getQualityLabel(quality.value),
+/** 已加载音源的解码信息独立于目录和选流偏好 */
+const quality = computed(() =>
+  status.currentSource ? (media.track?.quality ?? media.detail?.quality) : undefined,
 );
-
-/** 当前曲目来源下生效的选中档位 */
-const activeSongLevel = computed(() =>
-  getEffectiveQualityLevel(
-    status.temporaryQualityLevel ?? settings.player.songLevel,
-    media.track?.source,
-  ),
+const isYTMusic = computed(() => media.track?.source === "ytmusic");
+const qualityLabel = computed(
+  () =>
+    getPlaybackQualityLabel(media.track?.source, quality.value, status.resolvedQualityLevel) ??
+    "--",
+);
+const catalogLabel = computed(() =>
+  isYTMusic.value ? undefined : getHighestKnownQualityLabel(media.track),
+);
+const activeSongLevel = computed(
+  () =>
+    (isYTMusic.value ? status.sourceQualityPreference : status.resolvedQualityLevel) ?? undefined,
 );
 
 /** 音质菜单仅显示目录或播放引擎真实已知的规格，不猜测未公开的位深和体积。 */
 const qualityOptions = computed<SSelectOption[]>(() =>
   getAvailableQualityLevels(media.track?.source, "asc").map((level) => {
     const hint = formatQualitySizeHint(media.track, level);
-    const active = media.detail?.quality;
+    const active = isYTMusic.value ? undefined : quality.value;
     const spec =
       active && getQualityLevel(active) === level ? active : media.track?.qualitySpecs?.[level];
     const specs = spec
@@ -65,14 +67,7 @@ const qualityOptions = computed<SSelectOption[]>(() =>
           .filter(Boolean)
           .join(" · ")
       : "";
-    const downloaded = downloads.historyTasks.some(
-      (task) =>
-        task.status === "done" &&
-        Boolean(task.filePath) &&
-        task.track.source === media.track?.source &&
-        task.track.id === media.track?.id &&
-        task.qualityLevel === level,
-    );
+    const downloaded = downloadedLevels.value.has(level);
     return {
       value: level,
       label: t(`settings.songLevel.${level}`),
@@ -90,10 +85,14 @@ const chipBase =
  * 切换在线音质偏好并重载当前曲目
  * @param value - 选中的音质档位
  */
-const onQualityChange = (value: string | number | boolean): void => {
-  settings.player.songLevel = value as QualityLevel;
-  // 全局设置手动切换时清除右键菜单对当前歌曲的单次覆盖。
-  void player.reloadCurrentTrack(undefined, undefined, undefined, false, null);
+const onQualityChange = async (value: string | number | boolean): Promise<void> => {
+  const level = value as QualityLevel;
+  if (!getAvailableQualityLevels(media.track?.source).includes(level)) return;
+  const loaded = await player.reloadCurrentTrack(undefined, undefined, undefined, false, level);
+  if (loaded) {
+    settings.player.songLevel = level;
+    status.temporaryQualityLevel = null;
+  }
 };
 
 /** 打开完整音频输出信息弹窗 */
@@ -106,8 +105,9 @@ const openAudioInfo = (): void => {
   <QualityInfoPopover
     v-if="canSwitchQuality && media.track"
     :quality="quality"
-    :track="media.track"
+    :track="status.currentSource ? media.track : null"
     :cover="cover"
+    :note="catalogLabel ? t('quality.catalogHighest', { quality: catalogLabel }) : undefined"
     :disabled="selectOpen"
   >
     <SPopselect
@@ -146,7 +146,10 @@ const openAudioInfo = (): void => {
               {{ t("quality.outputInfo") }}
             </button>
           </div>
-          {{ t("settings.songLevel.switchHint") }}
+          {{ isYTMusic ? t("quality.selectionPreference") : t("settings.songLevel.switchHint") }}
+          <div v-if="catalogLabel">
+            {{ t("quality.catalogHighest", { quality: catalogLabel }) }}
+          </div>
         </div>
       </template>
       <template #trigger>

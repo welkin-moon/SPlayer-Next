@@ -110,7 +110,10 @@ export const useMediaStore = defineStore("media", () => {
     const stem = fileName.replace(/\.[^.]+$/, "");
     const hasExplicitTitle = !!track.value.title && track.value.title !== stem;
     const hasExplicitArtists = track.value.artists && track.value.artists.length > 0;
-    const baseQuality = info.quality ?? track.value.quality;
+    const baseQuality =
+      info.quality ??
+      newDetail?.quality ??
+      (resolvedMeta?.bindFileSize ? undefined : track.value.quality);
     const mergedQuality: AudioQuality | undefined = resolvedMeta?.qualityLevel
       ? {
           sampleRate: baseQuality?.sampleRate ?? 0,

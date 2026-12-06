@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   resetResolvedCacheMetaForTest(true);
   mocks.lookup.mockReset().mockResolvedValue(null);
+  mocks.cacheLookup.mockReset().mockResolvedValue(null);
   mocks.cacheFetch.mockReset().mockResolvedValue(null);
   mocks.settings.player.songLevel = "hq";
   mocks.settings.player.allowTrialPlay = false;
@@ -59,9 +60,9 @@ describe("优先播放下载文件", () => {
   });
   it("命中下载后跳过缓存和在线地址解析", async () => {
     mocks.settings.system.cache.songCache.enabled = true;
-    mocks.lookup.mockResolvedValueOnce("C:/downloads/song.flac");
+    mocks.lookup.mockResolvedValueOnce({ filePath: "C:/downloads/song.flac" });
     const track: Track = { id: "1", title: "test", source: "netease", artists: [], duration: 1000 };
-    expect(await resolveTrackSource(track)).toEqual({
+    expect(await resolveTrackSource(track)).toMatchObject({
       source: "C:/downloads/song.flac",
       fromCache: false,
       provider: "download",
@@ -73,8 +74,14 @@ describe("优先播放下载文件", () => {
 
   it("右键指定播放音质时下载文件查询限制到该档位，而不是误播其他档位", async () => {
     const track: Track = { id: "1", title: "test", source: "netease", artists: [], duration: 1000 };
-    mocks.lookup.mockResolvedValueOnce("C:/downloads/master.flac");
-    const resolved = await resolveTrackSource(track, { qualityOverride: "jymaster" });
+    mocks.lookup.mockResolvedValueOnce({
+      filePath: "C:/downloads/master.flac",
+      resolvedQualityLevel: "jymaster",
+    });
+    const resolved = await resolveTrackSource(track, {
+      qualityOverride: "jymaster",
+      exactQuality: true,
+    });
     expect(mocks.lookup).toHaveBeenCalledWith({
       source: "netease",
       id: "1",
@@ -84,7 +91,7 @@ describe("优先播放下载文件", () => {
   });
 
   it("流媒体下载按服务器身份查询，并跳过远端地址解析", async () => {
-    mocks.lookup.mockResolvedValueOnce("C:/downloads/stream.flac");
+    mocks.lookup.mockResolvedValueOnce({ filePath: "C:/downloads/stream.flac" });
     await resolveTrackSource({
       id: "song",
       source: "streaming",
@@ -195,13 +202,10 @@ describe("音源解析失败原因", () => {
     expect(mocks.error).toHaveBeenCalledExactlyOnceWith(ErrorCode.NETEASE_UNAVAILABLE);
   });
 
-  it("缓存真正提交后持久化档位与体积，重启后可恢复，记录被淘汰后不误标请求档位", async () => {
+  it("新缓存的实得档位由键验证，体积记录淘汰后保留未知", async () => {
     mocks.settings.player.songLevel = "jymaster";
     mocks.settings.system.cache.songCache.enabled = true;
-    mocks.cacheLookup
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce("C:/cache/master.flac")
-      .mockResolvedValueOnce("C:/cache/master.flac");
+
     mocks.cacheFetch.mockResolvedValueOnce("C:/cache/master.flac");
     mocks.netease.mockResolvedValueOnce({
       available: true,
@@ -226,9 +230,10 @@ describe("音源解析失败原因", () => {
     });
     await first?.cacheRequest?.();
 
+    mocks.cacheLookup.mockResolvedValue("C:/cache/master.flac");
     resetResolvedCacheMetaForTest(false);
     const cachedAfterRestart = await resolveTrackSource(track);
-    expect(cachedAfterRestart).toEqual({
+    expect(cachedAfterRestart).toMatchObject({
       source: "C:/cache/master.flac",
       fromCache: true,
       provider: "cache",
@@ -241,55 +246,53 @@ describe("音源解析失败原因", () => {
 
     resetResolvedCacheMetaForTest(true);
     const cachedAfterEviction = await resolveTrackSource(track);
-    expect(cachedAfterEviction).toEqual({
-      source: "C:/cache/master.flac",
-      fromCache: true,
-      provider: "cache",
+    expect(cachedAfterEviction?.resolvedMeta).toEqual({
+      qualityLevel: "jymaster",
+      bindFileSize: true,
     });
   });
 
-  it("缓存文件被无元数据的音源替换提交时清理旧的缓存元数据", async () => {
-    mocks.settings.player.songLevel = "jymaster";
-    mocks.settings.system.cache.songCache.enabled = true;
-    mocks.cacheLookup
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce("C:/cache/replaced.mp3");
-    mocks.cacheFetch
-      .mockResolvedValueOnce("C:/cache/master.flac")
-      .mockResolvedValueOnce("C:/cache/replaced.mp3");
-    mocks.netease
-      .mockResolvedValueOnce({
-        available: true,
-        url: "https://music/master.flac",
-        isTrial: false,
-        level: "jymaster",
-        size: 118_000_000,
-      })
-      .mockResolvedValueOnce({
-        available: true,
-        url: "https://music/unknown.mp3",
-        isTrial: false,
-      });
+  it("QQ 只有 HQ 时明确拒绝 Hi-Res，普通播放可回退并将缓存写入实得档", async () => {
     const track: Track = {
-      id: "101",
-      title: "replace",
-      source: "netease",
+      id: "100",
+      title: "test",
+      source: "qqmusic",
       artists: [],
       duration: 1000,
     };
-
-    const first = await resolveTrackSource(track);
-    await first?.cacheRequest?.();
-    const second = await resolveTrackSource(track);
-    await second?.cacheRequest?.();
-
-    const cached = await resolveTrackSource(track);
-    expect(cached).toEqual({
-      source: "C:/cache/replaced.mp3",
-      fromCache: true,
-      provider: "cache",
+    mocks.settings.player.songLevel = "hi-res";
+    mocks.settings.system.cache.songCache.enabled = true;
+    mocks.lookup.mockResolvedValueOnce({ filePath: "legacy.mp3", resolvedQualityLevel: "hq" });
+    mocks.cacheLookup.mockImplementation(async (key: string) =>
+      key === "o:qqmusic:100:hi-res" ? "legacy.mp3" : null,
+    );
+    mocks.qqmusic.mockResolvedValue({
+      available: true,
+      url: "https://music/hq",
+      isTrial: false,
+      level: "hq",
     });
+
+    expect(
+      await resolveTrackSource(track, { exactQuality: true, qualityOverride: "hi-res" }),
+    ).toBeNull();
+    expect(mocks.error).toHaveBeenCalledWith(ErrorCode.QUALITY_UNAVAILABLE);
+    expect(mocks.cacheLookup).toHaveBeenCalledExactlyOnceWith("verified:o:qqmusic:100:hi-res");
+
+    mocks.cacheLookup.mockResolvedValue(null);
+    mocks.cacheFetch.mockResolvedValue("verified.mp3");
+    const source = await resolveTrackSource(track);
+    expect(source).toMatchObject({
+      requestedQualityLevel: "hi-res",
+      resolvedMeta: { qualityLevel: "hq" },
+    });
+    await source?.cacheRequest?.();
+    expect(mocks.cacheFetch).toHaveBeenCalledExactlyOnceWith(
+      "verified:o:qqmusic:100:hq",
+      "qqmusic",
+      "https://music/hq",
+      undefined,
+    );
   });
 
   it("关闭试听时保留高阶档位返回的 VIP 错误而非覆写为试听禁用", async () => {

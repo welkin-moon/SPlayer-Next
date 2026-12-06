@@ -3,6 +3,7 @@ import type { DownloadRequest, DownloadTagOptions, DownloadTask } from "@shared/
 import {
   formatQualitySizeHint,
   getAvailableQualityLevels,
+  getEffectiveQualityLevel,
   QUALITY_LABELS,
   type QualityLevel,
 } from "@/utils/quality";
@@ -50,7 +51,9 @@ export const useDownload = () => {
   const prepareRequest = (track: Track, opts: EnqueueOptions): DownloadRequest | null => {
     if (track.source === "local") return null;
     const download = useSettingsStore().system.download;
-    const level = opts.quality ?? download.quality;
+    const requested = opts.quality ?? download.quality;
+    const level =
+      track.source === "streaming" ? requested : getEffectiveQualityLevel(requested, track.source);
     const tagOptions: DownloadTagOptions = {
       embedCover: download.embedCover,
       embedMeta: download.embedMeta,

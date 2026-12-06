@@ -38,6 +38,8 @@ export interface DownloadRequest {
   qualityLevel: OnlineQualityLevel;
   /** 已解析的音频 URL，批量整批入队时可缺省 */
   url?: string;
+  /** 取址验证的档位，未知时留空 */
+  resolvedQualityLevel?: OnlineQualityLevel;
   /** 已知格式（netease 的 flac/mp3），用于确定扩展名 */
   declaredFormat?: string;
   /** 已知体积（字节），进度兜底 */
@@ -61,6 +63,8 @@ export interface DownloadTask {
   status: DownloadStatus;
   track: Track;
   qualityLevel: OnlineQualityLevel;
+  /** 已落盘且可验证的实际档位 */
+  resolvedQualityLevel?: OnlineQualityLevel;
   /** 已接收字节 */
   received: number;
   /** 总字节（未知为 0） */
@@ -84,7 +88,10 @@ export interface DownloadProgress {
 
 /** 渲染层回传的解析结果（补全 DownloadRequest 缺省的网络字段，url 必填） */
 export type DownloadResolution = Required<Pick<DownloadRequest, "url">> &
-  Pick<DownloadRequest, "declaredFormat" | "declaredSize" | "lyricText" | "ttmlText">;
+  Pick<
+    DownloadRequest,
+    "declaredFormat" | "declaredSize" | "resolvedQualityLevel" | "lyricText" | "ttmlText"
+  >;
 
 /** 主进程 → 渲染层的解析请求载荷（轮到下载但缺少 URL 或仅需补齐歌词时下发） */
 export type DownloadResolvePayload = Pick<
@@ -117,6 +124,13 @@ export type DownloadTrackIdentity = Pick<
   qualityLevel?: OnlineQualityLevel;
 };
 
+/** 已核对存在的下载文件和可信档位 */
+export interface DownloadedAudio {
+  filePath: string;
+  resolvedQualityLevel?: OnlineQualityLevel;
+  fileSize?: number;
+}
+
 /** 渲染端下载 IPC 入口 */
 export interface DownloadApi {
   start: (req: DownloadRequest) => Promise<EnqueueResult>;
@@ -126,7 +140,7 @@ export interface DownloadApi {
   remove: (taskId: string) => Promise<void>;
   clearFinished: () => Promise<void>;
   list: () => Promise<DownloadTask[]>;
-  lookup: (track: DownloadTrackIdentity) => Promise<string | null>;
+  lookup: (track: DownloadTrackIdentity) => Promise<DownloadedAudio | null>;
   pickDir: () => Promise<{ ok: boolean; dir: string; reason?: "canceled" }>;
   getDir: () => Promise<string>;
   resetDir: () => Promise<string>;

@@ -1,4 +1,4 @@
-import { normalizePersistedQualityLevel } from "@/utils/quality";
+import { getEffectiveQualityLevel, normalizePersistedQualityLevel } from "@/utils/quality";
 import type { ResolvedQualityMeta, Track, TrackSource } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
 import { toPluginQuality, type QualityLevel } from "@/utils/quality";
@@ -123,6 +123,8 @@ export interface ResolveTrackSourceOptions {
   skipPluginIds?: readonly string[];
   /** 本曲原生音频加载失败后尝试的下一个网易云音质档位，不写入用户设置 */
   qualityOverride?: QualityLevel;
+  /** 显式选档只接受有证据的同档完整音源 */
+  exactQuality?: boolean;
   /** 是否跳过官方在线接口，直接进入插件兜底 */
   skipOfficialOnline?: boolean;
   /** 是否静默解析 */
@@ -301,6 +303,7 @@ const resolveOnlineUrl = async (
           validate: () => user.fetchStatus(),
         },
         options.shouldContinue,
+        options.exactQuality,
       );
       if (options.shouldContinue && !options.shouldContinue()) {
         return { ok: false, cancelled: true };
@@ -346,7 +349,13 @@ const resolveOnlineUrl = async (
     try {
       const resolved = await resolveQQMusicUrl(track, songLevel);
       if (resolved.available) {
-        return { ok: true, url: resolved.url, isTrial: false, provider: "official" };
+        return {
+          ok: true,
+          url: resolved.url,
+          isTrial: false,
+          provider: "official",
+          resolvedMeta: { qualityLevel: resolved.level, bindFileSize: true },
+        };
       }
       officialErrorCode = resolved.errorCode;
     } catch (err) {
@@ -358,7 +367,13 @@ const resolveOnlineUrl = async (
     try {
       const resolved = await resolveKugouUrl(track, songLevel);
       if (resolved.available) {
-        return { ok: true, url: resolved.url, isTrial: false, provider: "official" };
+        return {
+          ok: true,
+          url: resolved.url,
+          isTrial: false,
+          provider: "official",
+          resolvedMeta: { qualityLevel: resolved.level, bindFileSize: true },
+        };
       }
       officialErrorCode = resolved.errorCode;
     } catch (err) {
@@ -399,6 +414,15 @@ const resolveOnlineUrl = async (
   if (options.shouldContinue && !options.shouldContinue()) {
     return { ok: false, cancelled: true };
   }
+  if (options.exactQuality && track.source !== "ytmusic") {
+    const errorCode =
+      officialErrorCode === ErrorCode.URL_RESOLVE_FAILED ||
+      officialErrorCode === ErrorCode.NETEASE_UNAVAILABLE ||
+      !officialErrorCode
+        ? (trial?.fallbackErrorCode ?? ErrorCode.QUALITY_UNAVAILABLE)
+        : officialErrorCode;
+    return { ok: false, errorCode };
+  }
   const pluginResolved = await resolveByPlugin(track, songLevel, options.skipPluginIds ?? []);
   if (options.shouldContinue && !options.shouldContinue()) {
     return { ok: false, cancelled: true };
@@ -435,6 +459,8 @@ export interface ResolvedTrackSource {
   pluginId?: string;
   /** 音源解析得到的音质档位与体积元数据 */
   resolvedMeta?: ResolvedQualityMeta;
+  /** 本次在线选流使用的偏好，独立于返回档位 */
+  requestedQualityLevel?: QualityLevel;
   /**
    * 下载音源并返回可供原生预载使用的缓存路径
    * @param preloadId - 可选的预载消费者标识，用于缓存租约和独立取消
@@ -471,9 +497,11 @@ export const resolveTrackSource = async (
     return localPath ? { source: localPath, fromCache: false, provider: "local" } : null;
   }
   const settings = useSettingsStore();
-  const songLevel = normalizePersistedQualityLevel(
+  const requestedLevel = normalizePersistedQualityLevel(
     options.qualityOverride ?? settings.player.songLevel,
   );
+  const songLevel = getEffectiveQualityLevel(requestedLevel, track.source);
+  const exact = options.exactQuality === true && track.source !== "ytmusic";
   if (track.source === "plugin") {
     const resolved = await resolveByPlugin(track, songLevel, options.skipPluginIds);
     if (!resolved.ok) {
@@ -487,12 +515,12 @@ export const resolveTrackSource = async (
       pluginId: resolved.pluginId,
     };
   }
-  if (!options.skipDownloaded) {
+  if (!options.skipDownloaded && !(options.exactQuality && track.source === "ytmusic")) {
     try {
       const downloaded = await window.api.download.lookup({
         source: track.source,
         id: track.id,
-        ...(options.qualityOverride ? { qualityLevel: songLevel } : {}),
+        ...(exact ? { qualityLevel: songLevel } : {}),
         ...(track.source === "streaming"
           ? {
               serverId: track.serverId,
@@ -501,25 +529,61 @@ export const resolveTrackSource = async (
             }
           : {}),
       });
-      if (downloaded) return { source: downloaded, fromCache: false, provider: "download" };
+      if (downloaded && (!exact || downloaded.resolvedQualityLevel === songLevel)) {
+        return {
+          source: downloaded.filePath,
+          fromCache: false,
+          provider: "download",
+          requestedQualityLevel: songLevel,
+          resolvedMeta: {
+            qualityLevel: downloaded.resolvedQualityLevel,
+            fileSize: downloaded.fileSize,
+            bindFileSize: true,
+          },
+        };
+      }
     } catch (err) {
       console.warn("[audio-source] download lookup failed:", err);
     }
   }
+  if (options.shouldContinue && !options.shouldContinue()) return null;
   const cacheKey = buildSongCacheKey(track, songLevel);
   const cacheEnabled = settings.system.cache?.songCache?.enabled === true && cacheKey !== null;
   if (cacheEnabled && !options.skipCache) {
-    const cached = await window.api.cache.song.lookup(cacheKey!);
-    if (cached) {
-      const remembered = readCacheMeta(cacheKey!);
-      return {
-        source: cached,
-        fromCache: true,
-        provider: "cache",
-        ...(remembered ? { resolvedMeta: { ...remembered, bindFileSize: true } } : {}),
-      };
+    const verifiedKey =
+      isOnlinePlatform(track.source) && track.source !== "ytmusic"
+        ? buildSongCacheKey(track, songLevel, true)
+        : null;
+    if (verifiedKey) {
+      const cached = await window.api.cache.song.lookup(verifiedKey).catch(() => null);
+      if (cached)
+        return {
+          source: cached,
+          fromCache: true,
+          provider: "cache",
+          requestedQualityLevel: songLevel,
+          resolvedMeta: {
+            ...readCacheMeta(verifiedKey),
+            qualityLevel: songLevel,
+            bindFileSize: true,
+          },
+        };
+    }
+    if (!exact) {
+      const cached = await window.api.cache.song.lookup(cacheKey).catch(() => null);
+      if (cached)
+        return {
+          source: cached,
+          fromCache: true,
+          provider: "cache",
+          requestedQualityLevel: songLevel,
+          ...(track.source === "ytmusic"
+            ? { resolvedMeta: { fileSize: readCacheMeta(cacheKey)?.fileSize, bindFileSize: true } }
+            : {}),
+        };
     }
   }
+  if (options.shouldContinue && !options.shouldContinue()) return null;
   // 流媒体
   if (track.source === "streaming") {
     try {
@@ -555,6 +619,11 @@ export const resolveTrackSource = async (
         if (!resolved.cancelled) reportLoadError(resolved.errorCode, options);
         return null;
       }
+      const actualLevel = resolved.resolvedMeta?.qualityLevel;
+      if (exact && (resolved.isTrial || actualLevel !== songLevel)) {
+        reportLoadError(ErrorCode.QUALITY_UNAVAILABLE, options);
+        return null;
+      }
       const url = resolved.url;
       const result: ResolvedTrackSource = {
         source: url,
@@ -562,20 +631,26 @@ export const resolveTrackSource = async (
         fromCache: false,
         provider: resolved.provider,
         pluginId: resolved.pluginId,
+        requestedQualityLevel: songLevel,
         ...(resolved.resolvedMeta ? { resolvedMeta: resolved.resolvedMeta } : {}),
       };
-      if (cacheEnabled && !resolved.isTrial) {
+      const writeKey = actualLevel
+        ? buildSongCacheKey(track, actualLevel, true)
+        : track.source === "ytmusic"
+          ? cacheKey
+          : null;
+      if (cacheEnabled && writeKey && !resolved.isTrial) {
         result.cacheRequest = async (preloadId, signal) => {
           if (signal?.aborted) return null;
           if (resolved.refreshAt != null && resolved.refreshAt <= Date.now()) return null;
           const cachedPath = await window.api.cache.song.fetch(
-            cacheKey,
+            writeKey,
             track.source,
             url,
             preloadId,
           );
           if (cachedPath) {
-            syncCacheMetaOnCommit(cacheKey, resolved.resolvedMeta);
+            syncCacheMetaOnCommit(writeKey, resolved.resolvedMeta);
           }
           return cachedPath;
         };

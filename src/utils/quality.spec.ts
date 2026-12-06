@@ -53,7 +53,8 @@ describe("音质档位与映射", () => {
   it("按来源能力过滤可选档位，非网易云不暴露网易云专属高阶档位", () => {
     expect(getAvailableQualityLevels("netease", "asc")).toEqual(ONLINE_QUALITY_LEVELS);
     expect(getAvailableQualityLevels(undefined, "desc")).toEqual(QUALITY_LEVELS_DESC);
-    expect(getAvailableQualityLevels("kugou", "asc")).toEqual(PLUGIN_QUALITY_ORDER);
+    expect(getAvailableQualityLevels("kugou", "asc")).toEqual(["lq", "hq", "lossless", "hi-res"]);
+    expect(getEffectiveQualityLevel("sq", "kugou")).toBe("lq");
     expect(getAvailableQualityLevels("qqmusic", "desc")).toEqual(
       [...PLUGIN_QUALITY_ORDER].reverse(),
     );

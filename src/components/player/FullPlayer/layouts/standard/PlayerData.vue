@@ -4,7 +4,11 @@ import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
-import { getHighestKnownQualityLabel, isLosslessQuality } from "@/utils/quality";
+import {
+  getHighestKnownQualityLabel,
+  getPlaybackQualityLabel,
+  isLosslessQuality,
+} from "@/utils/quality";
 import {
   canNavigateToResource,
   navigateToResource,
@@ -117,8 +121,17 @@ const sourceLabel = computed(() => {
 });
 
 /** 音质等级标签 */
-const quality = computed(() => media.detail?.quality ?? displayTrack.value?.quality);
-const qualityLabel = computed(() => getHighestKnownQualityLabel(displayTrack.value) ?? "");
+const quality = computed(() =>
+  status.currentSource ? (media.track?.quality ?? media.detail?.quality) : undefined,
+);
+const qualityLabel = computed(() =>
+  getPlaybackQualityLabel(displayTrack.value?.source, quality.value, status.resolvedQualityLevel),
+);
+const catalogLabel = computed(() =>
+  displayTrack.value?.source === "ytmusic"
+    ? undefined
+    : getHighestKnownQualityLabel(displayTrack.value),
+);
 
 /** 是否为无损级别（显示图标） */
 const showLosslessIcon = computed(() => isLosslessQuality(quality.value));
@@ -189,7 +202,14 @@ const alignItems = computed(() => {
       >
         {{ sourceLabel }}
       </span>
-      <QualityInfoPopover :quality="quality" :track="displayTrack" cover clickable>
+      <QualityInfoPopover
+        v-if="qualityLabel"
+        :quality="quality"
+        :track="displayTrack"
+        :note="catalogLabel ? t('quality.catalogHighest', { quality: catalogLabel }) : undefined"
+        cover
+        clickable
+      >
         <button
           type="button"
           class="inline-flex items-center gap-1 leading-none px-1.5 py-1.2 rounded-md border border-solid border-cover/30 bg-transparent text-inherit cursor-pointer transition-colors hover:border-cover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cover/50"

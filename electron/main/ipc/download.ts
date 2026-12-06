@@ -33,7 +33,7 @@ export const registerDownloadIpc = (): void => {
   ipcMain.handle("download:clearFinished", () => downloadManager.clearFinished());
   ipcMain.handle("download:list", () => downloadManager.list());
   ipcMain.handle("download:lookup", (_evt, track: DownloadTrackIdentity) =>
-    downloadManager.lookupDownloadedFile(track),
+    downloadManager.lookupDownloadedAudio(track),
   );
 
   ipcMain.handle("download:getDir", () => getDownloadDir());

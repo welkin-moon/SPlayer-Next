@@ -48,6 +48,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   select: [key: string];
+  "update:open": [open: boolean];
 }>();
 
 const { zIndex, onOpenChange } = usePopupZIndex();
@@ -91,7 +92,12 @@ const menuItemClass = computed(() =>
 </script>
 
 <template>
-  <DropdownMenuRoot @update:open="onOpenChange">
+  <DropdownMenuRoot
+    @update:open="
+      onOpenChange($event);
+      emit('update:open', $event);
+    "
+  >
     <DropdownMenuTrigger as="div" class="inline-flex">
       <slot name="trigger" />
     </DropdownMenuTrigger>

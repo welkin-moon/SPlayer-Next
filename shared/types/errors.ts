@@ -30,6 +30,7 @@ export enum ErrorCode {
 
   // 在线源相关
   /** 无法获取播放地址（API + 插件都失败） */
+  QUALITY_UNAVAILABLE = "QUALITY_UNAVAILABLE",
   URL_RESOLVE_FAILED = "URL_RESOLVE_FAILED",
   /** 已解析的临时地址需要更新 */
   MEDIA_URL_EXPIRED = "MEDIA_URL_EXPIRED",

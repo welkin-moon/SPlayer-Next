@@ -134,14 +134,16 @@ const pickHigherPriorityError = (current: ErrorCode | null, next: ErrorCode): Er
  * @param id - 歌曲 ID
  * @param songLevel - 目标音质档位
  * @param shouldContinue - 可选的取消校验，返回 false 时在请求前后立即中止
+ * @param exact - 是否只请求指定档位
  * @returns 首个可用的完整播放地址、取消态，或回退试听/最高优先级错误结果
  */
 const requestPlayUrlWithFallback = async (
   id: string,
   songLevel: QualityLevel,
   shouldContinue?: () => boolean,
+  exact = false,
 ): Promise<NeteasePlayUrlResult> => {
-  const candidates = getNeteaseFallbackChain(songLevel);
+  const candidates = exact ? [songLevel] : getNeteaseFallbackChain(songLevel);
   let trialResult: Extract<NeteasePlayUrlResult, { available: true }> | null = null;
   let bestErrorCode: ErrorCode | null = null;
   let lastThrownError: unknown = null;
@@ -189,6 +191,7 @@ const requestPlayUrlWithFallback = async (
  * @param songLevel - 音质偏好；实际可用级别取决于账号权限
  * @param recovery - 登录失效时的确认与恢复方法
  * @param shouldContinue - 可选的取消校验，切歌或重载后提前中止降级尝试
+ * @param exact - 是否只请求指定档位
  * @returns 播放地址解析结果
  */
 export const resolveNeteaseUrl = async (
@@ -196,9 +199,10 @@ export const resolveNeteaseUrl = async (
   songLevel: QualityLevel,
   recovery?: NeteaseSessionRecovery,
   shouldContinue?: () => boolean,
+  exact = false,
 ): Promise<NeteasePlayUrlResult> => {
   const request = (): Promise<NeteasePlayUrlResult> =>
-    requestPlayUrlWithFallback(track.id, songLevel, shouldContinue);
+    requestPlayUrlWithFallback(track.id, songLevel, shouldContinue, exact);
 
   let result: NeteasePlayUrlResult | null = null;
   let authFailure = false;
@@ -244,6 +248,7 @@ export interface NeteaseDownloadSource {
   format?: string;
   /** 体积（字节） */
   size?: number;
+  level?: QualityLevel;
 }
 
 /**
@@ -260,7 +265,12 @@ const fetchNeteaseDownloadSource = async (
     const body = await neteaseApi.song_download_url({ id, level });
     const item = body?.data;
     if (!item?.url) return null;
-    return { url: item.url, format: item.type, size: item.size };
+    return {
+      url: item.url,
+      format: item.type,
+      size: item.size,
+      level: mapNeteaseLevelToQuality("level" in item ? item.level : undefined),
+    };
   } catch {
     return null;
   }
@@ -280,7 +290,12 @@ const fetchNeteasePlaySource = async (
     const body = await neteaseApi.song_url({ id, level });
     const item = body?.data?.[0];
     if (!item?.url || item.freeTrialInfo) return null;
-    return { url: item.url, format: item.type, size: item.size };
+    return {
+      url: item.url,
+      format: item.type,
+      size: item.size,
+      level: mapNeteaseLevelToQuality("level" in item ? item.level : undefined),
+    };
   } catch {
     return null;
   }

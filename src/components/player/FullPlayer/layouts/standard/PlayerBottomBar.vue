@@ -39,7 +39,11 @@ const canDownload = computed(
 );
 
 /** 全屏标准布局同样提供单次音质播放入口，沿用歌曲菜单的列表与实际取址动作。 */
-const { items: trackMenuItems, handleSelect: onTrackMenuSelect } = useTrackMenu(
+const {
+  items: trackMenuItems,
+  handleSelect: onTrackMenuSelect,
+  menuOpen,
+} = useTrackMenu(
   computed(() => displayTrack.value),
   { hidePlayActions: true },
 );
@@ -51,6 +55,21 @@ const playQualityItems = computed(
 const downloadQualityItems = computed(() =>
   buildDownloadQualityItems(t("download.qualityDefault"), "", displayTrack.value),
 );
+
+const compactItems = computed(() => [
+  { key: "source", label: t("songList.context.sourceAggregate") },
+  {
+    key: "playQuality",
+    label: t("songList.context.playQuality"),
+    children: playQualityItems.value,
+  },
+  {
+    key: "downloadQuality",
+    label: t("download.title"),
+    show: canDownload.value,
+    children: downloadQualityItems.value.map((item) => ({ ...item, key: "download:" + item.key })),
+  },
+]);
 
 const onDownloadSelect = (key: string): void => {
   if (!displayTrack.value) return;
@@ -75,6 +94,15 @@ const showComments = (): void => {
 /** 打开当前歌曲的聚合音源切换弹窗 */
 const showSourceAggregate = (): void => {
   if (displayTrack.value) status.showSourceAggregate(displayTrack.value);
+};
+/**
+ * 执行窄屏菜单中的音源、播放或下载操作
+ * @param key - 菜单项标识
+ */
+const onCompactSelect = (key: string): void => {
+  if (key === "source") showSourceAggregate();
+  else if (key.startsWith("download:")) onDownloadSelect(key.slice("download:".length));
+  else void onTrackMenuSelect(key);
 };
 </script>
 
@@ -125,7 +153,24 @@ const showSourceAggregate = (): void => {
       >
         <template #icon><IconLucideMessageCircle /></template>
       </SButton>
+      <div v-if="playQualityItems.length || canDownload" class="md:hidden">
+        <SDropdownMenu
+          :items="compactItems"
+          cover
+          side="top"
+          align="start"
+          @update:open="menuOpen = $event"
+          @select="onCompactSelect"
+        >
+          <template #trigger>
+            <SButton type="cover" variant="ghost" circle :title="t('songList.context.playQuality')">
+              <template #icon><IconLucideMoreHorizontal /></template>
+            </SButton>
+          </template>
+        </SDropdownMenu>
+      </div>
       <SButton
+        :class="playQualityItems.length || canDownload ? 'lt-md:hidden' : undefined"
         type="cover"
         variant="ghost"
         size="large"
@@ -154,6 +199,7 @@ const showSourceAggregate = (): void => {
           side="top"
           align="start"
           @select="onTrackMenuSelect"
+          @update:open="menuOpen = $event"
         >
           <template #trigger>
             <SButton

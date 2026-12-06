@@ -3,18 +3,21 @@ import type { PlayerEvent, Track } from "@shared/types/player";
 
 const mocks = vi.hoisted(() => ({
   request: vi.fn(),
+  cacheEnabled: false,
   load: vi.fn(),
   play: vi.fn(),
   pause: vi.fn(),
   seek: vi.fn(),
   stop: vi.fn(),
   getStatus: vi.fn(),
+  downloadLookup: vi.fn(),
   toast: vi.fn(),
 }));
 
 vi.mock("@/apis/netease", () => ({ netease: {}, neteaseCall: mocks.request }));
 vi.mock("@/apis/song/qqmusic", () => ({ resolveQQMusicUrl: vi.fn() }));
 vi.mock("@/apis/song/kugou", () => ({ resolveKugouUrl: vi.fn() }));
+vi.mock("@/apis/song/ytmusic", () => ({ resolveYTMusicUrl: vi.fn() }));
 vi.mock("@/stores/user", () => ({
   useUserStore: () => ({ isLoggedIn: true, fetchStatus: async () => true }),
 }));
@@ -22,7 +25,10 @@ vi.mock("@/stores/settings", () => ({
   useSettingsStore: () => ({
     preset: { skipKeywordsSongs: false, skipTrackKeywords: [] },
     player: { songLevel: "hq", allowTrialPlay: false },
-    system: { cache: { songCache: { enabled: false } }, player: { rememberLastTrack: true } },
+    system: {
+      cache: { songCache: { enabled: mocks.cacheEnabled } },
+      player: { rememberLastTrack: true },
+    },
     lyric: { cjkTransform: "none" },
   }),
 }));
@@ -82,6 +88,7 @@ beforeEach(async () => {
   vi.resetModules();
   vi.resetAllMocks();
   vi.useFakeTimers();
+  mocks.cacheEnabled = false;
   const { createPinia, setActivePinia } = await import("pinia");
   setActivePinia(createPinia());
   Object.assign(window, {
@@ -94,7 +101,8 @@ beforeEach(async () => {
         stop: mocks.stop,
         getStatus: mocks.getStatus,
       },
-      download: { lookup: async () => null },
+      download: { lookup: mocks.downloadLookup },
+      cache: { song: { lookup: vi.fn().mockResolvedValue(null) } },
       nowPlaying: { update: vi.fn() },
     },
   });
@@ -106,7 +114,10 @@ beforeEach(async () => {
   mocks.pause.mockResolvedValue({ success: true });
   mocks.seek.mockResolvedValue({ success: true });
   mocks.stop.mockResolvedValue({ success: true });
-  mocks.request.mockResolvedValue({ data: [{ url: newUrl, freeTrialInfo: null }] });
+  mocks.downloadLookup.mockResolvedValue(null);
+  mocks.request.mockImplementation(async (_endpoint: string, params: { level: string }) => ({
+    data: [{ url: newUrl, freeTrialInfo: null, level: params.level }],
+  }));
   const queue = await import("@/stores/queue");
   queue.setQueue(tracks);
   status = (await import("@/stores/status")).useStatusStore();
@@ -168,6 +179,168 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     mocks.request.mockClear();
     expect(await player.reloadCurrentTrack(true, undefined, undefined, false, null)).toBe(true);
     expect(mocks.request.mock.calls[0]?.[1]?.level).toBe("exhigh");
+  });
+
+  it("跨平台同 ID 切换后按来源加载并回写对应队列项", async () => {
+    const netease = tracks[0]!;
+    const qqTrack: Track = { ...netease, title: "QQ 曲目", source: "qqmusic" };
+    const qq = vi.mocked((await import("@/apis/song/qqmusic")).resolveQQMusicUrl);
+    qq.mockResolvedValue({ available: true, url: "https://qq/song", isTrial: false, level: "hq" });
+
+    await player.playNow(qqTrack);
+    expect(mocks.load.mock.lastCall?.[1].meta.source).toBe("qqmusic");
+    expect(media.track?.source).toBe("qqmusic");
+    expect(status.resolvedQualityLevel).toBe("hq");
+    expect(await player.playAtQuality(netease, "jymaster")).toBe(true);
+
+    const { queue } = await import("@/stores/queue");
+    expect(queue.value.filter((item) => item.id === netease.id)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          source: "qqmusic",
+          quality: expect.objectContaining({ level: "hq" }),
+        }),
+        expect.objectContaining({
+          source: "netease",
+          quality: expect.objectContaining({ level: "jymaster" }),
+        }),
+      ]),
+    );
+    expect(queue.value.filter((item) => item.id === netease.id)).toHaveLength(2);
+  });
+
+  it("明确选 Master 却只取到 HQ 时保留当前音源，拒绝启动加载", async () => {
+    status.resolvedQualityLevel = "hq";
+    mocks.request.mockResolvedValueOnce({ data: [{ url: newUrl, level: "exhigh" }] });
+    expect(await player.playAtQuality(tracks[0]!, "jymaster")).toBe(false);
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(status.currentSource).toBe(oldUrl);
+    expect(status.temporaryQualityLevel).toBeNull();
+    expect(status.resolvedQualityLevel).toBe("hq");
+    expect(status.state).toBe("paused");
+    expect(mocks.toast).toHaveBeenCalledWith("errors.QUALITY_UNAVAILABLE");
+  });
+
+  it("原生加载新档失败时重新打开旧音源，恢复原进度和暂停状态", async () => {
+    mocks.request.mockResolvedValueOnce({ data: [{ url: oldUrl, level: "exhigh" }] });
+    expect(await player.reloadCurrentTrack(false)).toBe(true);
+    mocks.load.mockResolvedValueOnce({ success: false, error: "FILE_DECODE_ERROR" });
+    expect(await player.playAtQuality(tracks[0]!, "jymaster")).toBe(false);
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      oldUrl,
+      expect.objectContaining({
+        autoPlay: false,
+        startPosition: resumePosition,
+      }),
+    );
+    expect(status.currentSource).toBe(oldUrl);
+    expect(status.resolvedQualityLevel).toBe("hq");
+    expect(status.temporaryQualityLevel).toBeNull();
+    expect(status.state).toBe("paused");
+  });
+
+  it("切到另一首后原生加载失败时清空旧地址和档位", async () => {
+    status.resolvedQualityLevel = "hq";
+    mocks.load.mockResolvedValueOnce({ success: false, error: "NETWORK_ERROR" });
+    expect(await player.playAtQuality(tracks[1]!, "jymaster")).toBe(false);
+    expect(media.track?.id).toBe("next");
+    expect(status.currentSource).toBeNull();
+    expect(status.resolvedQualityLevel).toBeNull();
+    expect(status.temporaryQualityLevel).toBeNull();
+  });
+
+  it("母带续播遇 502 再超时，有退避地重取同档并按实得档降级", async () => {
+    status.temporaryQualityLevel = "jymaster";
+    status.resolvedQualityLevel = "hi-res";
+    mocks.load
+      .mockResolvedValueOnce({ success: false, error: "NETWORK_ERROR", httpStatus: 502 })
+      .mockResolvedValueOnce({ success: false, error: "NETWORK_TIMEOUT" });
+    const recovery = events.handleEvent({
+      type: "sourceError",
+      data: { ...sourceFailure.data, error: "NETWORK_ERROR", httpStatus: 502 },
+    });
+    await vi.advanceTimersByTimeAsync(249);
+    expect(mocks.load).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(751);
+    await recovery;
+    expect(mocks.request.mock.calls.map(([, params]) => params.level)).toEqual([
+      "hires",
+      "hires",
+      "lossless",
+    ]);
+    expect(mocks.load.mock.calls.map(([, options]) => options.startPosition)).toEqual([
+      resumePosition,
+      resumePosition,
+      resumePosition,
+    ]);
+    expect(status.resolvedQualityLevel).toBe("lossless");
+    expect(status.temporaryQualityLevel).toBe("jymaster");
+  });
+
+  it("连续传输故障耗尽恢复预算后停在原进度并清空音源", async () => {
+    mocks.load.mockResolvedValue({ success: false, error: "NETWORK_ERROR", httpStatus: 502 });
+    const recovery = events.handleEvent({
+      type: "sourceError",
+      data: { ...sourceFailure.data, error: "NETWORK_ERROR", httpStatus: 502 },
+    });
+    await vi.advanceTimersByTimeAsync(5000);
+    await recovery;
+    expect(mocks.load).toHaveBeenCalledTimes(4);
+    expect(status.position).toBe(resumePosition);
+    expect(status.currentSource).toBeNull();
+    expect(status.resolvedQualityLevel).toBeNull();
+    expect(status.trackLoading).toBe(false);
+    expect(mocks.toast).toHaveBeenCalledOnce();
+  });
+
+  it("YTM 502 续播沿用选流偏好而不是按解码码率推断出的档位", async () => {
+    media.setTrack({ ...tracks[0]!, source: "ytmusic" });
+    status.sourceQualityPreference = "sq";
+    status.resolvedQualityLevel = "lq";
+    const ytm = vi.mocked((await import("@/apis/song/ytmusic")).resolveYTMusicUrl);
+    ytm.mockResolvedValue({ available: true, url: newUrl, isTrial: false, format: "m4a" });
+    mocks.load.mockResolvedValueOnce({ success: false, error: "NETWORK_ERROR", httpStatus: 502 });
+    const recovery = events.handleEvent({
+      type: "sourceError",
+      data: { ...sourceFailure.data, error: "NETWORK_ERROR", httpStatus: 502 },
+    });
+    await vi.advanceTimersByTimeAsync(500);
+    await recovery;
+    expect(ytm.mock.calls.map(([, level]) => level)).toEqual(["sq", "sq"]);
+    expect(status.sourceQualityPreference).toBe("sq");
+    expect(status.currentSource).toBe(newUrl);
+  });
+
+  it("坏缓存中途遇到 502 时续播跳过磁盘缓存", async () => {
+    mocks.cacheEnabled = true;
+    const lookup = vi.mocked(window.api.cache.song.lookup);
+    lookup.mockResolvedValue("C:/cache/broken");
+    expect(await player.reloadCurrentTrack(true)).toBe(true);
+    expect(status.currentSource).toBe("C:/cache/broken");
+    lookup.mockClear();
+    await events.handleEvent({
+      type: "sourceError",
+      data: { ...sourceFailure.data, error: "NETWORK_ERROR", httpStatus: 502 },
+    });
+    expect(lookup).not.toHaveBeenCalled();
+    expect(status.currentSource).toBe(newUrl);
+    expect(status.position).toBe(resumePosition);
+  });
+
+  it("续播退避中切歌时丢弃旧曲目的重试", async () => {
+    mocks.load.mockResolvedValueOnce({ success: false, error: "NETWORK_ERROR", httpStatus: 502 });
+    const recovery = events.handleEvent({
+      type: "sourceError",
+      data: { ...sourceFailure.data, error: "NETWORK_ERROR", httpStatus: 502 },
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(mocks.load).toHaveBeenCalledOnce();
+    await player.nextTrack();
+    await vi.advanceTimersByTimeAsync(2000);
+    await recovery;
+    expect(mocks.load.mock.calls.map(([, opts]) => opts.meta.id)).toEqual(["current", "next"]);
+    expect(media.track?.id).toBe("next");
+    expect(status.trackLoading).toBe(false);
   });
 
   it("网易云音频在 18 秒内没有真实解码进度时重新取址并从原进度续播", async () => {
