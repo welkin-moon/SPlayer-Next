@@ -83,6 +83,10 @@ describe("NetEase master availability (verified, not inferred from Hi-Res)", () 
           level: "jymaster",
           freeTrialInfo: null,
           size: 188_743_680,
+          sr: 192_000,
+          br: 3_685_907,
+          type: "flac",
+          encodeType: "mp3",
         },
       ],
     });
@@ -91,6 +95,15 @@ describe("NetEase master availability (verified, not inferred from Hi-Res)", () 
     expect(result[0].availableMaster).toBeUndefined();
     expect(result[50].availableMaster).toBe(true);
     expect(result[50].qualitySizes?.jymaster).toBe(188_743_680);
+    expect(result[50].qualitySpecs?.jymaster).toMatchObject({
+      codec: "flac",
+      sampleRate: 192_000,
+      bitRate: 3_685_907,
+      channels: 0,
+      bitsPerSample: 0,
+      level: "jymaster",
+    });
+    expect(tracks[50].qualitySpecs).toBeUndefined();
     expect(tracks[50].qualitySizes).toBeUndefined();
   });
 });
