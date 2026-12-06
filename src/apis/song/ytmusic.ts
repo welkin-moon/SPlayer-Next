@@ -9,6 +9,11 @@ export type YTMusicPlayUrlResult =
       url: string;
       format?: string;
       size?: number;
+      /** 当前签名 URL 对应格式的真实编码信息（非 HQ/SQ/LQ 偏好推断）。 */
+      codec?: string;
+      bitrate?: number;
+      sampleRate?: number;
+      channels?: number;
       expiresAt?: number;
       fallbacks?: string[];
       isTrial: false;
@@ -39,6 +44,14 @@ export const resolveYTMusicUrl = async (
         url: result.data.url,
         format: result.data.ext,
         size: result.data.contentLength,
+        ...(result.data.codec ? { codec: result.data.codec } : {}),
+        ...(result.data.bitrate > 0 ? { bitrate: result.data.bitrate } : {}),
+        ...(result.data.audioSampleRate && result.data.audioSampleRate > 0
+          ? { sampleRate: result.data.audioSampleRate }
+          : {}),
+        ...(result.data.audioChannels && result.data.audioChannels > 0
+          ? { channels: result.data.audioChannels }
+          : {}),
         expiresAt: result.data.expiresAt,
         fallbacks: result.data.fallbacks,
         isTrial: false,
