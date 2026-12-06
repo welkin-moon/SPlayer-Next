@@ -203,16 +203,28 @@ export const useTrackMenu = (
           source !== "plugin" &&
           !!options.onDownload &&
           settings.system.download.enabled,
-        children: buildDownloadQualityItems(
-          t("download.qualityDefault"),
-          "download:",
-          track.value,
-        ).filter(
-          (item) =>
-            !isPlatform(source) ||
-            item.key === "download:" ||
-            downloadLevels.includes(item.key.slice("download:".length) as QualityLevel),
-        ),
+        children: buildDownloadQualityItems(t("download.qualityDefault"), "download:", track.value)
+          .filter(
+            (item) =>
+              !isPlatform(source) ||
+              item.key === "download:" ||
+              downloadLevels.includes(item.key.slice("download:".length) as QualityLevel),
+          )
+          .map((item) => {
+            // 下载子菜单与播放音质菜单共享同档的实际播放/文件/缓存状态。
+            if (!current || item.key === "download:") return item;
+            const level = item.key.slice("download:".length) as QualityLevel;
+            return {
+              ...item,
+              ...getQualityMenuRow(
+                current,
+                level,
+                loaded.value,
+                { downloaded: downloaded.value, cached: cached.value },
+                t,
+              ),
+            };
+          }),
       },
       {
         key: "removeFromCollection",
