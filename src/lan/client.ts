@@ -4,6 +4,7 @@ import type { Track } from "@shared/types/player";
 
 let enabled = false;
 export const lanSession = ref(false);
+export const lanPasswordProtected = ref(false);
 export const lanError = ref("");
 
 /** 判断当前渲染器是否由局域网网页入口启动 */

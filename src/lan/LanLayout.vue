@@ -5,7 +5,7 @@ import { useStatusStore } from "@/stores/status";
 import { useUserStore } from "@/stores/user";
 import { useSettingsStore } from "@/stores/settings";
 import { setCurrentTime, setDuration, setPlaying, setSpeed } from "@/services/playback";
-import { lanCommand, lanError, lanRequest, lanSession } from "./client";
+import { lanCommand, lanError, lanPasswordProtected, lanRequest, lanSession } from "./client";
 import LanNowPlaying from "./LanNowPlaying.vue";
 
 const { t, locale } = useI18n();
@@ -216,6 +216,7 @@ onBeforeUnmount(() => {
         <span class="connection-label">{{ connectionLabel }}</span>
       </div>
       <button
+        v-if="lanPasswordProtected"
         class="lan-icon"
         type="button"
         :aria-label="chinese ? '断开浏览器会话' : 'Disconnect browser session'"

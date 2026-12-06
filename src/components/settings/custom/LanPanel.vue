@@ -7,39 +7,22 @@ const chinese = computed(() => locale.value === "zh-CN");
 const interfaces = shallowRef<LanInterface[]>([]);
 const selected = ref("");
 const port = ref(14560);
+const password = ref("");
+const showPassword = ref(false);
 const status = shallowRef<LanStatus | null>(null);
 const busy = ref(false);
 const error = ref("");
 const copied = ref(false);
-const clock = ref(Date.now());
-let clockTimer: ReturnType<typeof setInterval> | undefined;
-let statusTimer: ReturnType<typeof setInterval> | undefined;
 let copyTimer: ReturnType<typeof setTimeout> | undefined;
 
-const remaining = computed(() =>
-  status.value ? Math.max(0, Math.ceil((status.value.pairingExpiresAt - clock.value) / 1000)) : 0,
+const passwordValid = computed(
+  () =>
+    password.value.length === 0 ||
+    (password.value.length >= 4 && password.value.length <= 64 && !!password.value.trim()),
 );
-const expiration = computed(() => {
-  const min = Math.floor(remaining.value / 60);
-  const sec = String(remaining.value % 60).padStart(2, "0");
-  return min + ":" + sec;
-});
-const qr = computed(() => {
-  if (!status.value || !remaining.value) return "";
-  const url = new URL(status.value.address);
-  url.hash = "pair=" + status.value.pairingCode;
-  return "data:image/svg+xml," + encodeURIComponent(renderSVG(url.href));
-});
-
-const refreshStatus = async (): Promise<void> => {
-  if (busy.value) return;
-  try {
-    status.value = await window.api.lan.status();
-    clock.value = Date.now();
-  } catch {
-    // Leave the currently displayed status visible; allow retry via the controls.
-  }
-};
+const qr = computed(() =>
+  status.value ? "data:image/svg+xml," + encodeURIComponent(renderSVG(status.value.address)) : "",
+);
 
 onMounted(async () => {
   try {
@@ -47,24 +30,12 @@ onMounted(async () => {
       window.api.lan.listInterfaces(),
       window.api.lan.status(),
     ]);
-    // Physical Wi-Fi/Ethernet interfaces come before virtual adapters.
     selected.value = interfaces.value[0]?.address ?? "";
   } catch (err) {
     error.value = err instanceof Error ? err.message : t("lanWeb.startError");
   }
-  clockTimer = setInterval(() => {
-    clock.value = Date.now();
-  }, 1000);
-  statusTimer = setInterval(() => {
-    if (status.value && status.value.pairingExpiresAt <= Date.now()) void refreshStatus();
-  }, 10_000);
 });
-
-onBeforeUnmount(() => {
-  clearInterval(clockTimer);
-  clearInterval(statusTimer);
-  clearTimeout(copyTimer);
-});
+onBeforeUnmount(() => clearTimeout(copyTimer));
 
 const toggle = async (): Promise<void> => {
   if (busy.value) return;
@@ -75,9 +46,9 @@ const toggle = async (): Promise<void> => {
       await window.api.lan.stop();
       status.value = null;
     } else {
-      status.value = await window.api.lan.start(selected.value, port.value);
+      status.value = await window.api.lan.start(selected.value, port.value, password.value);
+      password.value = ""; // Do not retain the password in the desktop form.
     }
-    clock.value = Date.now();
   } catch (err) {
     const message = err instanceof Error ? err.message : "";
     error.value = message.includes("EADDRINUSE")
@@ -90,32 +61,17 @@ const toggle = async (): Promise<void> => {
   }
 };
 
-const renew = async (): Promise<void> => {
-  if (!status.value || busy.value) return;
-  busy.value = true;
-  error.value = "";
-  try {
-    status.value = await window.api.lan.renewPairing();
-    clock.value = Date.now();
-  } catch (err) {
-    error.value = err instanceof Error ? err.message : t("lanWeb.startError");
-  } finally {
-    busy.value = false;
-  }
-};
-
 const copyAddress = async (): Promise<void> => {
   if (!status.value) return;
   try {
-    // Intentionally copy the plain address, not the secret-bearing QR pairing URL.
     await navigator.clipboard.writeText(status.value.address);
     copied.value = true;
     clearTimeout(copyTimer);
     copyTimer = setTimeout(() => (copied.value = false), 2100);
   } catch {
     error.value = chinese.value
-      ? "无法自动复制，请手动选中访问地址"
-      : "Could not copy automatically. Select the address manually.";
+      ? "无法自动复制，请手动选择访问地址"
+      : "Could not copy. Select and copy the address manually.";
   }
 };
 </script>
@@ -137,11 +93,9 @@ const copyAddress = async (): Promise<void> => {
         </div>
       </div>
       <span
-        class="inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-xs font-semibold"
-        :class="
-          status ? 'bg-primary/12 text-primary' : 'bg-surface-container text-on-surface-variant'
-        "
+        class="inline-flex items-center gap-2 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-semibold"
         role="status"
+        :class="status ? 'text-primary' : 'text-on-surface-variant'"
       >
         <span
           class="size-1.5 rounded-full"
@@ -171,10 +125,10 @@ const copyAddress = async (): Promise<void> => {
               {{ status.address }}
             </a>
             <button
-              class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary transition-colors hover:bg-primary/20 focus-visible:outline-2 focus-visible:outline-primary"
               type="button"
+              class="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary hover:bg-primary/20"
               :aria-label="
-                copied ? (chinese ? '已复制' : 'Copied') : chinese ? '复制访问地址' : 'Copy address'
+                copied ? (chinese ? '已复制' : 'Copied') : chinese ? '复制地址' : 'Copy address'
               "
               @click="copyAddress"
             >
@@ -184,64 +138,65 @@ const copyAddress = async (): Promise<void> => {
           </div>
         </div>
 
-        <div>
-          <p class="text-xs font-medium text-on-surface-variant">
-            {{ chinese ? "一次性配对码" : "Temporary pairing code" }}
-          </p>
-          <code
-            class="mt-2 block break-all rounded-xl bg-surface px-3 py-2.5 font-mono text-xs leading-relaxed select-all"
-          >
-            {{ status.pairingCode }}
-          </code>
-          <p class="mt-2 text-xs text-on-surface-variant" aria-live="polite">
-            <template v-if="remaining > 0">
-              {{ chinese ? "剩余有效期" : "Valid for" }} {{ expiration }}
-            </template>
-            <template v-else>
-              {{ chinese ? "已过期，请刷新配对码" : "Expired. Refresh the pairing code." }}
-            </template>
+        <div class="rounded-xl bg-surface px-3 py-3 text-sm">
+          <span class="flex items-center gap-2 font-semibold">
+            <IconLucideLockKeyhole
+              v-if="status.passwordProtected"
+              class="size-4 text-primary"
+              aria-hidden="true"
+            />
+            <IconLucideLockOpen v-else class="size-4 text-on-surface-variant" aria-hidden="true" />
+            {{
+              status.passwordProtected
+                ? chinese
+                  ? "已启用访问密码"
+                  : "Password required"
+                : chinese
+                  ? "免密访问"
+                  : "No password"
+            }}
+          </span>
+          <p class="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
+            {{
+              status.passwordProtected
+                ? chinese
+                  ? "扫码后输入设置的密码即可控制播放，无需限时配对码。"
+                  : "Scan the QR code and enter your password. No expiring pairing code."
+                : chinese
+                  ? "同一局域网内能访问此地址的设备均可控制播放。"
+                  : "Anyone on this LAN who can open the link can control playback."
+            }}
           </p>
         </div>
 
         <div class="flex flex-wrap gap-2">
           <button
-            class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-outline-variant px-3 py-2 text-sm font-medium transition-colors hover:bg-primary/10 disabled:opacity-55"
             type="button"
-            :disabled="busy"
-            @click="renew"
-          >
-            <IconLucideRefreshCw class="size-4" aria-hidden="true" />
-            {{ chinese ? "刷新配对码" : "Renew pairing code" }}
-          </button>
-          <button
-            class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-outline-variant px-3 py-2 text-sm font-medium transition-colors hover:bg-primary/10 disabled:opacity-55"
-            type="button"
+            class="inline-flex min-h-10 items-center gap-2 rounded-xl border border-outline-variant px-3 py-2 text-sm font-medium hover:bg-primary/10 disabled:opacity-55"
             :disabled="busy"
             @click="toggle"
           >
             <IconLucideSquare class="size-4" aria-hidden="true" />
             {{ t("lanWeb.stop") }}
           </button>
+          <p class="w-full text-xs text-on-surface-variant">
+            {{
+              chinese
+                ? "更改访问密码：先停止，再使用新密码开启。"
+                : "To change the password, stop and start the remote again."
+            }}
+          </p>
         </div>
       </div>
 
-      <div
-        class="flex min-w-0 flex-col items-center justify-start gap-2 rounded-2xl bg-surface p-3 sm:w-48"
-      >
+      <div class="flex min-w-0 flex-col items-center gap-2 rounded-2xl bg-surface p-3 sm:w-48">
         <img
-          v-if="qr"
           :src="qr"
           :alt="t('lanWeb.qr')"
           class="aspect-square w-40 max-w-full rounded-lg bg-white p-1"
         />
-        <span
-          v-else
-          class="grid size-40 place-items-center rounded-lg bg-surface-container text-on-surface-variant"
-        >
-          <IconLucideRefreshCw class="size-7" aria-hidden="true" />
-        </span>
-        <span class="text-center text-xs leading-relaxed text-on-surface-variant">
-          {{ chinese ? "手机扫码即可配对" : "Scan to pair your phone" }}
+        <span class="text-center text-xs text-on-surface-variant">
+          {{ chinese ? "扫码打开控制面板" : "Scan to open the remote" }}
         </span>
       </div>
     </div>
@@ -273,10 +228,76 @@ const copyAddress = async (): Promise<void> => {
           class="mt-2 min-h-11 w-35 max-w-full rounded-xl border border-outline-variant bg-surface px-3 py-2 text-on-surface"
         />
       </label>
+
+      <div class="min-w-0">
+        <label for="lan-password" class="text-sm font-medium">
+          {{ chinese ? "访问密码（可选）" : "Access password (optional)" }}
+        </label>
+        <div class="mt-2 flex min-w-0 items-center gap-2">
+          <input
+            id="lan-password"
+            v-model="password"
+            :type="showPassword ? 'text' : 'password'"
+            autocomplete="new-password"
+            maxlength="64"
+            spellcheck="false"
+            :placeholder="
+              chinese
+                ? '留空免密，或设置 4 位以上密码'
+                : 'Leave blank, or set at least 4 characters'
+            "
+            :aria-invalid="!passwordValid"
+            class="min-h-11 min-w-0 flex-1 rounded-xl border border-outline-variant bg-surface px-3 py-2 text-on-surface"
+          />
+          <button
+            type="button"
+            class="grid size-11 shrink-0 place-items-center rounded-xl border border-outline-variant"
+            :aria-label="
+              showPassword
+                ? chinese
+                  ? '隐藏密码'
+                  : 'Hide password'
+                : chinese
+                  ? '显示密码'
+                  : 'Show password'
+            "
+            @click="showPassword = !showPassword"
+          >
+            <IconLucideEyeOff v-if="showPassword" class="size-5" aria-hidden="true" />
+            <IconLucideEye v-else class="size-5" aria-hidden="true" />
+          </button>
+        </div>
+        <p class="mt-1.5 text-xs leading-relaxed text-on-surface-variant">
+          {{
+            password
+              ? chinese
+                ? "自定义密码仅在本次服务运行期间有效，不要求复杂密码。"
+                : "The custom password is kept only while this LAN server is running."
+              : chinese
+                ? "当前为免密模式。任何能连接该局域网地址的设备均可控制播放器。"
+                : "No password: any device that can reach this LAN address may control playback."
+          }}
+        </p>
+        <p v-if="!passwordValid" role="alert" class="mt-1 text-xs text-primary">
+          {{
+            chinese
+              ? "密码请至少输入 4 位，或完全留空"
+              : "Use at least 4 characters, or leave it empty."
+          }}
+        </p>
+      </div>
+
       <button
-        class="inline-flex min-h-11 w-fit items-center gap-2 rounded-xl bg-primary px-4 py-2 font-semibold text-on-primary transition-opacity hover:opacity-90 disabled:opacity-50"
         type="button"
-        :disabled="busy || !selected || !Number.isInteger(port) || port < 1024 || port > 65535"
+        class="inline-flex min-h-11 w-fit items-center gap-2 rounded-xl bg-primary px-4 py-2 font-semibold text-on-primary disabled:opacity-50"
+        :disabled="
+          busy ||
+          !selected ||
+          !passwordValid ||
+          !Number.isInteger(port) ||
+          port < 1024 ||
+          port > 65535
+        "
         @click="toggle"
       >
         <IconLucidePlay class="size-4" aria-hidden="true" />
@@ -296,8 +317,8 @@ const copyAddress = async (): Promise<void> => {
       <span>
         {{
           chinese
-            ? "仅在你选定的局域网网卡上开放，连接前需配对。手机须与电脑处于同一网络；无法打开时，请检查 Windows 防火墙是否允许此程序的专用网络入站连接。刷新配对码不会断开已经配对的设备。"
-            : "Available only on the selected LAN interface and protected by pairing. Keep your phone on the same network. If the page cannot open, allow this app through Windows Firewall on private networks. Renewing the pairing code keeps existing sessions connected."
+            ? "服务只绑定选定网卡，不会自动暴露公网。请确保手机与电脑能互通；如打不开，检查 Windows 防火墙。使用密码时仍为局域网 HTTP，请勿在不可信网络中使用常用账号密码。"
+            : "The server binds only to the chosen interface. Keep your phone and computer on a reachable network and check Windows Firewall if it fails. LAN HTTP is not encrypted; don't reuse an important password."
         }}
       </span>
     </p>

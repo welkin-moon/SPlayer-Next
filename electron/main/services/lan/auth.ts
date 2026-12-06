@@ -3,27 +3,22 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 
-export const LAN_PAIR_TTL_MS = 5 * 60_000;
 const SESSION_TTL = 12 * 60 * 60_000;
 const MAX_SESSIONS = 8;
+const MAX_FAILED_ATTEMPTS = 8;
+const FAILED_WINDOW_MS = 60_000;
 const SESSION_COOKIE = "splayerLan";
 
 /**
- * 为本次监听创建隔离的配对入口和会话
- * @param origin - 所选网卡与实际监听端口组成的来源
- * @param secret - 展示于桌面配对界面的随机码
- * @param now - 获取当前时间
- * @returns 已保护的局域网 API 路由
+ * 局域网网页鉴权：未设置密码时直接允许同网卡访问，设置密码时才使用会话 Cookie。
+ * 密码只保存在进程内，且访问地址、来源和 Host 均经过限制。
  */
-export const createLanAuth = (
-  origin: string,
-  secret: string,
-  now = Date.now,
-): Hono & { rotatePairing: (nextSecret: string) => void } => {
+export const createLanAuth = (origin: string, password = "", now = Date.now): Hono => {
   const app = new Hono();
+  const protectedMode = password.length > 0;
+  const passwordHash = protectedMode ? createHash("sha256").update(password).digest() : null;
   const sessions = new Map<string, number>();
-  let createdAt = now();
-  let secretHash = createHash("sha256").update(secret).digest();
+  const failedAt: number[] = [];
   const host = new URL(origin).host;
 
   app.use("*", async (c, next) => {
@@ -40,16 +35,26 @@ export const createLanAuth = (
   app.use("/lan-api/*", bodyLimit({ maxSize: 256 * 1024 }));
 
   app.post("/lan-api/pair", async (c) => {
-    if (now() - createdAt >= LAN_PAIR_TTL_MS) return c.json({ error: "pair_expired" }, 403);
+    if (!passwordHash) return c.json({ ok: true, passwordProtected: false });
+    const current = now();
+    while (failedAt.length && failedAt[0] <= current - FAILED_WINDOW_MS) failedAt.shift();
+    if (failedAt.length >= MAX_FAILED_ATTEMPTS) {
+      return c.json({ error: "too_many_attempts" }, 429);
+    }
     const body = await c.req.json<{ code?: unknown }>().catch(() => null);
-    if (typeof body?.code !== "string" || !/^[a-f0-9]{32}$/.test(body.code)) {
+    const candidate = body?.code;
+    if (typeof candidate !== "string" || candidate.length < 4 || candidate.length > 64) {
+      failedAt.push(current);
       return c.json({ error: "invalid_code" }, 401);
     }
-    const candidate = createHash("sha256").update(body.code).digest();
-    if (!timingSafeEqual(secretHash, candidate)) return c.json({ error: "invalid_code" }, 401);
-
+    const candidateHash = createHash("sha256").update(candidate).digest();
+    if (!timingSafeEqual(passwordHash, candidateHash)) {
+      failedAt.push(current);
+      return c.json({ error: "invalid_code" }, 401);
+    }
+    failedAt.length = 0;
     for (const [token, expiry] of sessions) {
-      if (expiry <= now()) sessions.delete(token);
+      if (expiry <= current) sessions.delete(token);
     }
     const existing = getCookie(c, SESSION_COOKIE);
     if (existing) sessions.delete(existing);
@@ -58,7 +63,7 @@ export const createLanAuth = (
       if (oldest) sessions.delete(oldest);
     }
     const token = randomBytes(32).toString("hex");
-    sessions.set(token, now() + SESSION_TTL);
+    sessions.set(token, current + SESSION_TTL);
     setCookie(c, SESSION_COOKIE, token, {
       httpOnly: true,
       sameSite: "Strict",
@@ -66,31 +71,23 @@ export const createLanAuth = (
       path: "/lan-api",
       maxAge: SESSION_TTL / 1000,
     });
-    return c.json({ ok: true });
+    return c.json({ ok: true, passwordProtected: true });
   });
 
   app.use("/lan-api/*", async (c, next) => {
+    if (!protectedMode) return next();
     const token = getCookie(c, SESSION_COOKIE);
     const expiresAt = token && sessions.get(token);
-    if (!expiresAt || expiresAt <= now()) return c.json({ error: "pair_required" }, 401);
+    if (!expiresAt || expiresAt <= now()) return c.json({ error: "password_required" }, 401);
     return next();
   });
 
-  app.get("/lan-api/session", (c) => c.json({ ok: true }));
+  app.get("/lan-api/session", (c) => c.json({ ok: true, passwordProtected: protectedMode }));
   app.post("/lan-api/logout", (c) => {
     const token = getCookie(c, SESSION_COOKIE);
     if (token) sessions.delete(token);
     setCookie(c, SESSION_COOKIE, "", { path: "/lan-api", maxAge: 0 });
     return c.json({ ok: true });
   });
-
-  // Regenerate pairing without dropping authenticated sessions or restarting TCP listeners.
-  // Only the desktop main process is allowed to call this method.
-  return Object.assign(app, {
-    rotatePairing(nextSecret: string): void {
-      if (!/^[a-f0-9]{32}$/i.test(nextSecret)) throw new Error("invalid_pairing_secret");
-      secretHash = createHash("sha256").update(nextSecret).digest();
-      createdAt = now();
-    },
-  });
+  return app;
 };

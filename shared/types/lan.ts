@@ -9,8 +9,7 @@ export interface LanInterface {
 
 export interface LanStatus {
   address: string;
-  pairingCode: string;
-  pairingExpiresAt: number;
+  passwordProtected: boolean;
 }
 
 export interface LanTrackRef {

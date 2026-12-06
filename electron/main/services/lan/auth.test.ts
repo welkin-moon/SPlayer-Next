@@ -3,28 +3,28 @@ import test from "node:test";
 import { createLanAuth } from "./auth";
 
 const origin = "http://192.168.1.8:14560";
-const code = "1234567890abcdef1234567890abcdef";
+const headers = { host: new URL(origin).host, origin, "content-type": "application/json" };
 
-test("局域网入口验证来源与配对，并支持注销会话", async () => {
-  const app = createLanAuth(origin, code);
+test("未设置密码的局域网可直接访问，无需配对或 Cookie", async () => {
+  const app = createLanAuth(origin);
   app.get("/lan-api/playback", (c) => c.json({ state: "paused" }));
-  const headers = { host: new URL(origin).host, origin, "content-type": "application/json" };
-  const pair = { method: "POST", headers, body: JSON.stringify({ code }) };
-
-  assert.equal((await app.request(origin + "/lan-api/playback", { headers })).status, 401);
+  app.post("/lan-api/command", (c) => c.json({ ok: true }));
+  const session = await app.request(origin + "/lan-api/session", { headers });
+  assert.equal(session.status, 200);
+  assert.deepEqual(await session.json(), { ok: true, passwordProtected: false });
+  const playback = await app.request(origin + "/lan-api/playback", { headers });
+  assert.deepEqual(await playback.json(), { state: "paused" });
   assert.equal(
-    (
-      await app.request(origin + "/lan-api/pair", {
-        ...pair,
-        headers: { ...headers, host: "evil.test" },
-      })
-    ).status,
-    403,
+    (await app.request(origin + "/lan-api/command", { method: "POST", headers })).status,
+    200,
   );
+  const logout = await app.request(origin + "/lan-api/logout", { method: "POST", headers });
+  assert.equal(logout.status, 200);
+  assert.equal((await app.request(origin + "/lan-api/session", { headers })).status, 200);
   assert.equal(
     (
-      await app.request(origin + "/lan-api/pair", {
-        ...pair,
+      await app.request(origin + "/lan-api/command", {
+        method: "POST",
         headers: { ...headers, origin: "http://evil.test" },
       })
     ).status,
@@ -32,77 +32,83 @@ test("局域网入口验证来源与配对，并支持注销会话", async () =>
   );
   assert.equal(
     (
-      await app.request(origin + "/lan-api/pair", {
-        ...pair,
-        body: JSON.stringify({ code: "0".repeat(32) }),
+      await app.request(origin + "/lan-api/playback", {
+        headers: { ...headers, host: "evil.test" },
       })
     ).status,
-    401,
+    403,
   );
+});
 
-  const result = await app.request(origin + "/lan-api/pair", pair);
-  assert.equal(result.status, 200);
-  const cookie = result.headers.get("set-cookie")!;
+test("自选 4 位密码通过后才能访问，大小写区分且密码不会返回客户端", async () => {
+  const app = createLanAuth(origin, "1aBc");
+  app.get("/lan-api/playback", (c) => c.json({ state: "playing" }));
+  const pairWith = (code: unknown, customHeaders = headers) =>
+    app.request(origin + "/lan-api/pair", {
+      method: "POST",
+      headers: customHeaders,
+      body: JSON.stringify({ code }),
+    });
+  assert.equal((await app.request(origin + "/lan-api/session", { headers })).status, 401);
+  assert.equal((await pairWith("1abc")).status, 401);
+  assert.equal((await pairWith("123")).status, 401);
+  assert.equal((await pairWith("1aBc", { ...headers, origin: "http://evil.test" })).status, 403);
+  const response = await pairWith("1aBc");
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { ok: true, passwordProtected: true });
+  const cookie = response.headers.get("set-cookie")!;
   assert.match(cookie, /HttpOnly/i);
   assert.match(cookie, /SameSite=Strict/i);
-  const authenticated = { ...headers, cookie: cookie.split(";")[0] };
-  const playback = await app.request(origin + "/lan-api/playback", { headers: authenticated });
-  assert.deepEqual(await playback.json(), { state: "paused" });
+  const authorized = { ...headers, cookie: cookie.split(";")[0] };
+  assert.deepEqual(
+    await (await app.request(origin + "/lan-api/playback", { headers: authorized })).json(),
+    { state: "playing" },
+  );
+  assert.deepEqual(
+    await (await app.request(origin + "/lan-api/session", { headers: authorized })).json(),
+    { ok: true, passwordProtected: true },
+  );
   assert.equal(
-    (await app.request(origin + "/lan-api/logout", { method: "POST", headers: authenticated }))
-      .status,
+    (await app.request(origin + "/lan-api/logout", { method: "POST", headers: authorized })).status,
     200,
   );
   assert.equal(
-    (await app.request(origin + "/lan-api/playback", { headers: authenticated })).status,
+    (await app.request(origin + "/lan-api/playback", { headers: authorized })).status,
     401,
   );
 });
 
-test("配对和已建立的会话分别到期，重启会清除会话", async () => {
-  let time = 1;
-  const app = createLanAuth(origin, code, () => time);
-  const headers = { host: new URL(origin).host, origin, "content-type": "application/json" };
-  const pair = { method: "POST", headers, body: JSON.stringify({ code }) };
-  const result = await app.request(origin + "/lan-api/pair", pair);
-  const cookie = result.headers.get("set-cookie")!.split(";")[0];
-  time += 5 * 60_000;
-  assert.equal((await app.request(origin + "/lan-api/pair", pair)).status, 403);
-  const session = { headers: { ...headers, cookie } };
-  assert.equal((await app.request(origin + "/lan-api/session", session)).status, 200);
-  assert.equal(
-    (await createLanAuth(origin, code).request(origin + "/lan-api/session", session)).status,
-    401,
-  );
-  time += 12 * 60 * 60_000;
-  assert.equal((await app.request(origin + "/lan-api/session", session)).status, 401);
-});
-
-test("更新配对码不会断开现有会话，新码接管后旧码立即失效", async () => {
-  let time = 5;
-  const oldCode = code;
-  const newCode = "abcdef0123456789abcdef0123456789";
-  const app = createLanAuth(origin, oldCode, () => time);
-  const headers = { host: new URL(origin).host, origin, "content-type": "application/json" };
-  const pairWith = (candidate: string) =>
+test("密码错误有一分钟限速，超时后仍可正常登录", async () => {
+  let current = 1;
+  const app = createLanAuth(origin, "1234", () => current);
+  const pair = (code: string) =>
     app.request(origin + "/lan-api/pair", {
       method: "POST",
       headers,
-      body: JSON.stringify({ code: candidate }),
+      body: JSON.stringify({ code }),
     });
-  const first = await pairWith(oldCode);
-  assert.equal(first.status, 200);
-  const cookie = first.headers.get("set-cookie")!.split(";")[0];
-  time += 5 * 60_000;
-  assert.equal((await pairWith(oldCode)).status, 403);
-  app.rotatePairing(newCode);
-  assert.equal((await pairWith(oldCode)).status, 401);
-  assert.equal((await pairWith(newCode)).status, 200);
+  for (let i = 0; i < 8; i++) assert.equal((await pair("0000")).status, 401);
+  assert.equal((await pair("1234")).status, 429);
+  current += 60_001;
+  assert.equal((await pair("1234")).status, 200);
+});
+
+test("密码会话独立到期，新的局域网服务不继承旧 Cookie", async () => {
+  let current = 1;
+  const app = createLanAuth(origin, "3210", () => current);
+  const response = await app.request(origin + "/lan-api/pair", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ code: "3210" }),
+  });
+  const cookie = response.headers.get("set-cookie")!.split(";")[0];
+  const auth = { headers: { ...headers, cookie } };
+  current += 5 * 60_000;
+  assert.equal((await app.request(origin + "/lan-api/session", auth)).status, 200);
   assert.equal(
-    (await app.request(origin + "/lan-api/session", { headers: { ...headers, cookie } })).status,
-    200,
+    (await createLanAuth(origin, "3210").request(origin + "/lan-api/session", auth)).status,
+    401,
   );
-  assert.throws(() => app.rotatePairing("invalid"), /invalid_pairing_secret/);
-  time += 5 * 60_000;
-  assert.equal((await pairWith(newCode)).status, 403);
+  current += 12 * 60 * 60_000;
+  assert.equal((await app.request(origin + "/lan-api/session", auth)).status, 401);
 });

@@ -1,83 +1,77 @@
 <script setup lang="ts">
-import { lanError, lanSession } from "./client";
+import { lanError, lanPasswordProtected, lanSession } from "./client";
 
-const props = defineProps<{ initialCode: string }>();
 const { locale } = useI18n();
 const chinese = computed(() => locale.value === "zh-CN");
-const code = ref("");
+const password = ref("");
 const pending = ref<"session" | "pair" | null>("session");
-const problem = ref<"expired" | "invalid" | "connection" | "rejected" | "session" | null>(null);
+const problem = ref<"invalid" | "connection" | "rejected" | "session" | "limited" | null>(null);
 const desktopPath = computed(() =>
   chinese.value ? "SPlayer Next 设置 → 局域网网页" : "SPlayer Next Settings → LAN Web Player",
 );
 
 const feedback = computed(() => {
   switch (problem.value) {
-    case "expired":
-      return chinese.value
-        ? "配对码已过期。请在电脑上重新生成配对码，再扫描新的二维码或输入新码"
-        : "This code has expired. Generate a new code on your computer, then scan the new QR code or enter the new code.";
     case "invalid":
       return chinese.value
-        ? "配对码不正确，请核对电脑上显示的代码"
-        : "This code is incorrect. Check the code shown on your computer.";
+        ? "密码不正确，请核对电脑上设置的访问密码"
+        : "Incorrect password. Check the password set on your computer.";
+    case "limited":
+      return chinese.value ? "尝试次数过多，请稍后再试" : "Too many attempts. Try again shortly.";
     case "connection":
       return chinese.value
-        ? "无法连接电脑。请确认设备在同一 Wi-Fi，且电脑上的局域网网页已开启"
-        : "Could not reach the computer. Check that both devices are on the same Wi-Fi and the LAN web player is running.";
+        ? "无法连接电脑。请确认两台设备可以互通，且局域网网页服务已开启"
+        : "Could not reach the computer. Check your connection and the LAN web server.";
     case "rejected":
       return chinese.value
-        ? "电脑拒绝了请求。请使用设置中显示的网页地址重新打开"
-        : "The computer rejected the request. Reopen the web remote using the address shown in Settings.";
+        ? "请求被拒绝，请使用电脑设置中显示的局域网地址重新打开"
+        : "The server rejected this request. Reopen the URL shown on your computer.";
     case "session":
       return chinese.value
-        ? "会话已结束，请重新配对"
-        : "Your session ended. Pair again to control the player.";
+        ? "登录会话已结束，请重新输入密码"
+        : "Your session ended. Enter the password again.";
     default:
       return "";
   }
 });
 
-/**
- * 检查现有会话或提交配对码，只显示已知错误类别
- * @param pairingCode - 省略时检查现有会话
- */
-const checkAccess = async (pairingCode?: string): Promise<void> => {
-  pending.value = pairingCode ? "pair" : "session";
+/** 无密码服务器自动进入；设置密码的服务器通过验证后获得独立会话 Cookie。 */
+const checkAccess = async (enteredPassword?: string): Promise<void> => {
+  pending.value = enteredPassword === undefined ? "session" : "pair";
   problem.value = null;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 8_000);
   try {
-    const response = pairingCode
-      ? await fetch("/lan-api/pair", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ code: pairingCode }),
-          signal: controller.signal,
-        })
-      : await fetch("/lan-api/session", { signal: controller.signal });
-
+    const response =
+      enteredPassword === undefined
+        ? await fetch("/lan-api/session", { signal: controller.signal })
+        : await fetch("/lan-api/pair", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ code: enteredPassword }),
+            signal: controller.signal,
+          });
     if (response.ok) {
       const result = await response.json();
       if (result?.ok !== true) {
         problem.value = "connection";
         return;
       }
-      code.value = "";
+      lanPasswordProtected.value = result.passwordProtected === true;
+      password.value = "";
       lanError.value = "";
       lanSession.value = true;
       return;
     }
     if (response.status === 401) {
-      if (pairingCode) problem.value = "invalid";
+      if (enteredPassword !== undefined) problem.value = "invalid";
+      return; // An initial unauthenticated session is expected in password mode.
+    }
+    if (response.status === 429) {
+      problem.value = "limited";
       return;
     }
-    if (response.status === 403) {
-      const result = await response.json().catch(() => null);
-      problem.value = pairingCode && result?.error === "pair_expired" ? "expired" : "rejected";
-      return;
-    }
-    problem.value = "connection";
+    problem.value = response.status === 403 ? "rejected" : "connection";
   } catch {
     problem.value = "connection";
   } finally {
@@ -86,22 +80,19 @@ const checkAccess = async (pairingCode?: string): Promise<void> => {
   }
 };
 
-/** 核对手动输入格式并提交配对 */
-const pair = (): void => {
+const submitPassword = (): void => {
   if (pending.value) return;
-  const value = code.value.trim().toLowerCase();
-  if (!/^[a-f0-9]{32}$/.test(value)) {
+  if (password.value.length < 4 || password.value.length > 64) {
     problem.value = "invalid";
     return;
   }
-  void checkAccess(value);
+  void checkAccess(password.value);
 };
 
 onMounted(() => {
   document.documentElement.lang = locale.value;
-  void checkAccess(props.initialCode ? props.initialCode.toLowerCase() : undefined);
+  void checkAccess();
 });
-
 watch(lanSession, (paired, wasPaired) => {
   if (!paired && wasPaired) problem.value = "session";
 });
@@ -124,11 +115,11 @@ watch(lanSession, (paired, wasPaired) => {
       <p class="mt-2 text-sm leading-relaxed text-on-surface-variant">
         {{
           chinese
-            ? "让设备连接同一 Wi-Fi，再扫描电脑上的二维码或输入配对码"
-            : "Join the same Wi-Fi, then scan the QR code on your computer or enter the pairing code."
+            ? "如果电脑设置了访问密码，在此输入；未设置密码的局域网网页可以直接打开。"
+            : "Enter the access password if the desktop has one. Otherwise the LAN remote opens automatically."
         }}
       </p>
-      <p class="mt-2 flex items-start gap-2 text-sm font-medium">
+      <p class="mt-3 flex items-start gap-2 text-sm font-medium">
         <IconLucideMonitor class="mt-0.5 size-4 shrink-0 text-primary" aria-hidden="true" />
         {{ desktopPath }}
       </p>
@@ -138,50 +129,49 @@ watch(lanSession, (paired, wasPaired) => {
         role="alert"
       >
         <IconLucideCircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-        <p id="pair-feedback">{{ feedback }}</p>
+        <p id="password-feedback">{{ feedback }}</p>
       </div>
-      <form class="mt-5 grid gap-2" :aria-busy="!!pending" @submit.prevent="pair">
-        <label for="pair-code" class="text-sm font-semibold">
-          {{ chinese ? "配对码" : "Pairing code" }}
+      <form class="mt-5 grid gap-2" :aria-busy="!!pending" @submit.prevent="submitPassword">
+        <label for="lan-access-password" class="text-sm font-semibold">
+          {{ chinese ? "访问密码" : "Access password" }}
         </label>
         <input
-          id="pair-code"
-          v-model="code"
-          class="min-h-12 min-w-0 rounded-xl border border-outline-variant bg-surface px-3 font-mono"
+          id="lan-access-password"
+          v-model="password"
           type="password"
-          autocomplete="off"
-          autocapitalize="off"
-          spellcheck="false"
-          maxlength="32"
+          autocomplete="current-password"
+          class="min-h-12 min-w-0 rounded-xl border border-outline-variant bg-surface px-3 font-mono"
+          minlength="4"
+          maxlength="64"
           :disabled="!!pending"
-          :aria-invalid="problem === 'invalid' || problem === 'expired' ? true : undefined"
-          :aria-describedby="feedback ? 'pair-feedback' : undefined"
+          :aria-invalid="problem === 'invalid' ? true : undefined"
+          :aria-describedby="feedback ? 'password-feedback' : undefined"
           required
         />
         <button
-          class="mt-2 min-h-12 rounded-xl border-none bg-primary px-4 font-semibold text-on-primary disabled:op-65"
           type="submit"
+          class="mt-2 min-h-12 rounded-xl border-none bg-primary px-4 font-semibold text-on-primary disabled:op-65"
           :disabled="!!pending"
         >
-          {{ chinese ? "配对" : "Pair" }}
+          {{ chinese ? "连接" : "Connect" }}
         </button>
       </form>
       <p v-if="pending" class="mt-3 text-sm text-on-surface-variant" role="status">
         {{
           pending === "pair"
             ? chinese
-              ? "正在配对…"
-              : "Pairing…"
+              ? "正在验证…"
+              : "Checking password…"
             : chinese
-              ? "正在检查连接…"
-              : "Checking connection…"
+              ? "正在连接…"
+              : "Connecting…"
         }}
       </p>
       <button
         v-if="problem === 'connection' && !pending"
-        class="mt-2 min-h-11 rounded-lg border-none bg-transparent px-2 text-sm font-semibold text-primary hover:bg-primary/10"
         type="button"
-        @click="checkAccess(code.trim() ? undefined : props.initialCode.toLowerCase() || undefined)"
+        class="mt-2 min-h-11 rounded-lg border-none bg-transparent px-2 text-sm font-semibold text-primary hover:bg-primary/10"
+        @click="checkAccess()"
       >
         {{ chinese ? "重试连接" : "Retry connection" }}
       </button>
@@ -204,12 +194,10 @@ watch(lanSession, (paired, wasPaired) => {
     transparent 72%
   );
 }
-
 .pair-card {
   padding: clamp(1rem, 5vw, 2rem);
   box-shadow: 0 16px 48px rgb(0 0 0 / 0.1);
 }
-
 .pair-card :is(input, button):focus-visible {
   outline: 2px solid rgb(var(--s-primary));
   outline-offset: 3px;

@@ -5,8 +5,6 @@ import { createPinia } from "pinia";
 import { installLanBridge } from "./bridge";
 
 installLanBridge();
-const initialCode = /^#pair=([a-f0-9]{32})$/i.exec(location.hash)?.[1] ?? "";
-if (initialCode) history.replaceState(null, "", location.pathname);
 
 const [
   { default: LanApp },
@@ -35,7 +33,7 @@ const supportedPages = new Set([
 ]);
 router.beforeEach((to) => supportedPages.has(String(to.name)) || { name: "home" });
 
-const app = createApp(LanApp, { initialCode });
+const app = createApp(LanApp);
 app.directive("ripple", vRipple);
 app.use(createPinia());
 app.use(router);
