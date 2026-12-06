@@ -590,44 +590,55 @@ export const extractContinuationToken = (node: unknown): string | undefined => {
 };
 
 /**
- * 从搜索响应或分页 continuation 响应提取列表条目渲染节点
+ * 从搜索结果或续页响应提取条目和游标
  * @param data - InnerTube search 响应体
- * @returns 渲染节点数组
+ * @returns 渲染节点及下一批游标
  */
-export const extractSearchItemRenderers = (data: unknown): UnknownRecord[] => {
+export const extractSearchBatch = (
+  data: unknown,
+): { renderers: UnknownRecord[]; nextToken?: string } => {
   const root = asRecord(data);
-  if (!root) return [];
-  const items: UnknownRecord[] = [];
+  const renderers: UnknownRecord[] = [];
+  let nextToken: string | undefined;
 
-  const collectFromShelf = (shelf: UnknownRecord | undefined): void => {
+  /** 收集同一搜索批次的条目和游标 */
+  const collect = (shelf: UnknownRecord | undefined): void => {
     if (!shelf) return;
+    nextToken ??= extractContinuationToken(shelf);
     for (const entry of asArray(shelf.contents)) {
-      const entryRec = asRecord(entry);
+      const record = asRecord(entry);
       const renderer =
-        asRecord(entryRec?.musicResponsiveListItemRenderer) ??
-        asRecord(entryRec?.musicTwoRowItemRenderer);
-      if (renderer) items.push(renderer);
+        asRecord(record?.musicResponsiveListItemRenderer) ??
+        asRecord(record?.musicTwoRowItemRenderer);
+      if (renderer) renderers.push(renderer);
     }
   };
 
-  // 分页 continuation 响应位于 continuationContents.musicShelfContinuation
-  const contShelf = asRecord(asRecord(root.continuationContents)?.musicShelfContinuation);
+  const contShelf = asRecord(asRecord(root?.continuationContents)?.musicShelfContinuation);
   if (contShelf) {
-    collectFromShelf(contShelf);
-    return items;
+    collect(contShelf);
+    return { renderers, nextToken };
   }
 
-  const tabs = asArray(asRecord(asRecord(root.contents)?.tabbedSearchResultsRenderer)?.tabs);
+  const actions = [
+    ...asArray(root?.onResponseReceivedActions),
+    ...asArray(root?.onResponseReceivedCommands),
+  ];
+  for (const action of actions) {
+    const append = asRecord(asRecord(action)?.appendContinuationItemsAction);
+    if (append) collect({ contents: append.continuationItems });
+  }
+
+  const tabs = asArray(asRecord(asRecord(root?.contents)?.tabbedSearchResultsRenderer)?.tabs);
   for (const tab of tabs) {
     const tabContent = asRecord(asRecord(asRecord(tab)?.tabRenderer)?.content);
     const sections = asArray(asRecord(tabContent?.sectionListRenderer)?.contents);
     for (const section of sections) {
-      const secRec = asRecord(section);
-      collectFromShelf(asRecord(secRec?.musicShelfRenderer));
+      collect(asRecord(asRecord(section)?.musicShelfRenderer));
     }
   }
 
-  return items;
+  return { renderers, nextToken };
 };
 
 /**

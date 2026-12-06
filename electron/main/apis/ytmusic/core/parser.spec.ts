@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+vi.mock("@main/utils/proxy", () => ({ resolveYTMusicProxyRoute: vi.fn() }));
 vi.mock("./request", () => ({ requestInnerTube: vi.fn() }));
 vi.mock("@main/utils/logger", () => ({ coreLog: { warn: vi.fn(), debug: vi.fn() } }));
 vi.mock("@main/database/sessions", () => ({

@@ -7,39 +7,69 @@ import {
   ytmPlaylistToCoverItem,
   ytmSongToTrack,
 } from "@/utils/format/ytmusic";
-import type { SearchResult } from "./index";
+import type { SearchPageOptions, SearchResult } from "./index";
 
-const result = <T>(
-  items: T[],
-  total: number,
+/**
+ * 搜索各分类并传递主进程签发的续页游标
+ * @param keyword - 关键词
+ * @param offset - 旧调用方的偏移量
+ * @param limit - 每页条数
+ * @param type - 搜索分类
+ * @param options - 页码与续页游标
+ * @returns 主进程搜索响应
+ */
+const search = async (
+  keyword: string,
   offset: number,
-  hasMore?: boolean,
-): SearchResult<T> => ({
-  items,
-  total,
-  hasMore: hasMore ?? offset + items.length < total,
-});
+  limit: number,
+  type: "songs" | "albums" | "artists" | "playlists",
+  options?: SearchPageOptions,
+) => {
+  const body = await ytmApi.search({
+    keywords: keyword,
+    type,
+    page: options?.page ?? Math.floor(offset / limit) + 1,
+    limit,
+    continuation: options?.continuation,
+  });
+  if (body.code !== 200)
+    throw new YTMusicSearchError(body.message ?? `YTMusic search: code ${body.code}`, body.code);
+  return body;
+};
+
+/** 搜索游标失效后，搜索页可从该来源的首批结果重新开始 */
+export class YTMusicSearchError extends Error {
+  /** 记录主进程业务码以区分游标失效与可重试的传输故障 */
+  constructor(
+    message: string,
+    readonly code: number,
+  ) {
+    super(message);
+  }
+}
 
 /**
  * 搜索 YouTube Music 单曲
  * @param keyword - 搜索关键词
  * @param offset - 偏移量
  * @param limit - 每页条数
+ * @param options - 页码与续页游标
  * @returns 单曲分页结果
  */
 export const songs = async (
   keyword: string,
   offset: number,
   limit: number,
+  options?: SearchPageOptions,
 ): Promise<SearchResult<Track>> => {
-  const body = await ytmApi.search({
-    keywords: keyword,
-    type: "songs",
-    page: Math.floor(offset / limit) + 1,
+  const { songs, total, hasMore, nextContinuation } = await search(
+    keyword,
+    offset,
     limit,
-  });
-  const items = (body.songs ?? []).map(ytmSongToTrack);
-  return result(items, body.total ?? items.length, offset, body.hasMore);
+    "songs",
+    options,
+  );
+  return { items: (songs ?? []).map(ytmSongToTrack), total, hasMore, nextContinuation };
 };
 
 /**
@@ -47,21 +77,23 @@ export const songs = async (
  * @param keyword - 搜索关键词
  * @param offset - 偏移量
  * @param limit - 每页条数
+ * @param options - 页码与续页游标
  * @returns 专辑分页结果
  */
 export const albums = async (
   keyword: string,
   offset: number,
   limit: number,
+  options?: SearchPageOptions,
 ): Promise<SearchResult<CoverItem>> => {
-  const body = await ytmApi.search({
-    keywords: keyword,
-    type: "albums",
-    page: Math.floor(offset / limit) + 1,
+  const { albums, total, hasMore, nextContinuation } = await search(
+    keyword,
+    offset,
     limit,
-  });
-  const items = (body.albums ?? []).map(ytmAlbumToCoverItem);
-  return result(items, body.total ?? items.length, offset, body.hasMore);
+    "albums",
+    options,
+  );
+  return { items: (albums ?? []).map(ytmAlbumToCoverItem), total, hasMore, nextContinuation };
 };
 
 /**
@@ -69,21 +101,23 @@ export const albums = async (
  * @param keyword - 搜索关键词
  * @param offset - 偏移量
  * @param limit - 每页条数
+ * @param options - 页码与续页游标
  * @returns 歌手分页结果
  */
 export const artists = async (
   keyword: string,
   offset: number,
   limit: number,
+  options?: SearchPageOptions,
 ): Promise<SearchResult<CoverItem>> => {
-  const body = await ytmApi.search({
-    keywords: keyword,
-    type: "artists",
-    page: Math.floor(offset / limit) + 1,
+  const { artists, total, hasMore, nextContinuation } = await search(
+    keyword,
+    offset,
     limit,
-  });
-  const items = (body.artists ?? []).map(ytmArtistToCoverItem);
-  return result(items, body.total ?? items.length, offset, body.hasMore);
+    "artists",
+    options,
+  );
+  return { items: (artists ?? []).map(ytmArtistToCoverItem), total, hasMore, nextContinuation };
 };
 
 /**
@@ -91,19 +125,21 @@ export const artists = async (
  * @param keyword - 搜索关键词
  * @param offset - 偏移量
  * @param limit - 每页条数
+ * @param options - 页码与续页游标
  * @returns 歌单分页结果
  */
 export const playlists = async (
   keyword: string,
   offset: number,
   limit: number,
+  options?: SearchPageOptions,
 ): Promise<SearchResult<CoverItem>> => {
-  const body = await ytmApi.search({
-    keywords: keyword,
-    type: "playlists",
-    page: Math.floor(offset / limit) + 1,
+  const { playlists, total, hasMore, nextContinuation } = await search(
+    keyword,
+    offset,
     limit,
-  });
-  const items = (body.playlists ?? []).map(ytmPlaylistToCoverItem);
-  return result(items, body.total ?? items.length, offset, body.hasMore);
+    "playlists",
+    options,
+  );
+  return { items: (playlists ?? []).map(ytmPlaylistToCoverItem), total, hasMore, nextContinuation };
 };

@@ -8,6 +8,7 @@ import {
   getTrackUniqueKey,
   makePluginSourceKey,
 } from "@/utils/trackIdentity";
+import { YTMusicSearchError } from "./ytmusic";
 import {
   searchSongs,
   searchAlbums,
@@ -45,6 +46,8 @@ export interface AggregateSourceStatus {
   hasMore: boolean;
   /** 请求失败时的错误信息 */
   error?: string;
+  /** 续页游标已失效，重试应从该来源的首批结果开始 */
+  restart?: boolean;
 }
 
 /** 聚合搜索结果 */
@@ -59,8 +62,10 @@ export interface AggregateSearchResult<T> {
   sources: AggregateSourceStatus[];
   /** 各来源下一次请求的偏移量 */
   nextOffsets: Record<string, number>;
-  /** 各来源下一次请求的页码（从 1 开始，供插件分页使用） */
+  /** 各来源下一次请求的页码（从 1 开始，供页码型来源分页使用） */
   nextPages: Record<string, number>;
+  /** YTM 下一批游标 */
+  nextContinuations: Record<string, string>;
   /** 各来源最新报告的总数映射 */
   sourceTotals: Record<string, number>;
 }
@@ -81,6 +86,12 @@ export interface AggregateSearchOptions {
   offsets?: Record<string, number>;
   /** 每个来源的当前页码（从 1 开始，缺省按 1 处理） */
   pages?: Record<string, number>;
+  /** 各来源当前的续页游标 */
+  continuations?: Record<string, string>;
+  /** 每个来源结算后发布本轮当前结果 */
+  onProgress?: (result: AggregateSearchResult<Track | CoverItem>) => void;
+  /** 发布已经完成母带探测的曲目 */
+  onEnrichedTracks?: (tracks: Track[]) => void;
   /** 各来源已记录的总数映射（失败时保留原值） */
   sourceTotals?: Record<string, number>;
   /** 仅查询指定的来源键集合（用于分页或单源重试） */
@@ -222,80 +233,105 @@ export const filterAggregateCovers = (
  * @param getKey - 单条结果唯一键提取函数
  * @returns 聚合结果与各来源状态
  */
-const executeAggregateSearch = async <T>(
+const executeAggregateSearch = async <T extends Track | CoverItem>(
   tasks: readonly AggregateSourceTask<T>[],
   options: AggregateSearchOptions,
   getKey: (item: T) => string,
 ): Promise<AggregateSearchResult<T>> => {
-  const offsets = options.offsets ?? {};
-  const pages = options.pages ?? {};
-  const sourceTotals: Record<string, number> = { ...(options.sourceTotals ?? {}) };
   const signal = options.signal;
+  const nextOffsets = { ...options.offsets };
+  const nextPages = { ...options.pages };
+  const nextContinuations = { ...options.continuations };
+  const sourceTotals = { ...options.sourceTotals };
+  const buckets = new Map<string, T[]>();
+  const statuses = new Map<string, AggregateSourceStatus>();
 
-  const emptyResult = (preserveTotal: boolean): AggregateSearchResult<T> => ({
+  /** 按任务顺序生成快照，确保最终交错顺序与响应先后无关 */
+  const snapshot = (): AggregateSearchResult<T> => {
+    const sources = tasks.flatMap(({ key }) => {
+      const status = statuses.get(key);
+      return status ? [status] : [];
+    });
+    return {
+      items: interleaveSourceBuckets(
+        tasks.map(({ key }) => buckets.get(key) ?? []),
+        getKey,
+      ),
+      total: Object.values(sourceTotals).reduce((sum, total) => sum + total, 0),
+      hasMore: sources.some((source) => source.hasMore),
+      sources,
+      nextOffsets: { ...nextOffsets },
+      nextPages: { ...nextPages },
+      nextContinuations: { ...nextContinuations },
+      sourceTotals: { ...sourceTotals },
+    };
+  };
+
+  /** 返回取消前的游标，避免调用方误提交半批次 */
+  const canceled = (): AggregateSearchResult<T> => ({
     items: [],
-    total: preserveTotal ? Object.values(sourceTotals).reduce((sum, val) => sum + val, 0) : 0,
+    total: 0,
     hasMore: false,
     sources: [],
-    nextOffsets: { ...offsets },
-    nextPages: { ...pages },
-    sourceTotals,
+    nextOffsets: { ...options.offsets },
+    nextPages: { ...options.pages },
+    nextContinuations: { ...options.continuations },
+    sourceTotals: { ...options.sourceTotals },
   });
 
-  if (signal?.aborted) return emptyResult(false);
-  if (tasks.length === 0) return emptyResult(true);
+  if (signal?.aborted) return canceled();
 
-  const settled = await Promise.allSettled(tasks.map((task) => raceWithAbort(task.run(), signal)));
-  if (signal?.aborted) return emptyResult(false);
+  await Promise.all(
+    tasks.map(async (task) => {
+      const { key, label, offset, page } = task;
+      nextOffsets[key] = offset;
+      nextPages[key] = page;
+      let enrichTracks: SearchResult<T>["enrichTracks"];
+      try {
+        const res = await raceWithAbort(Promise.resolve().then(task.run), signal);
+        if (signal?.aborted) return;
+        const madeProgress = res.items.length > 0 || Boolean(res.nextContinuation);
+        buckets.set(key, res.items);
+        enrichTracks = res.enrichTracks;
+        if (key === "netease") nextOffsets[key] = res.nextOffset ?? offset + res.items.length;
+        if (madeProgress) nextPages[key] = page + 1;
+        if (res.nextContinuation) {
+          nextContinuations[key] = res.nextContinuation;
+        } else {
+          delete nextContinuations[key];
+        }
+        sourceTotals[key] = res.total;
+        statuses.set(key, {
+          key,
+          label,
+          count: res.items.length,
+          total: res.total,
+          hasMore: res.hasMore && madeProgress,
+        });
+      } catch (reason) {
+        if (signal?.aborted) return;
+        statuses.set(key, {
+          key,
+          label,
+          count: 0,
+          total: sourceTotals[key] ?? 0,
+          hasMore: false,
+          error: reason instanceof Error ? reason.message : String(reason),
+          restart: reason instanceof YTMusicSearchError && reason.code === 410,
+        });
+      }
+      options.onProgress?.(snapshot());
+      if (enrichTracks && options.onEnrichedTracks) {
+        void enrichTracks()
+          .then((tracks) => {
+            if (!signal?.aborted) options.onEnrichedTracks?.(tracks);
+          })
+          .catch((error) => console.warn("[Search] Master probe failed:", error));
+      }
+    }),
+  );
 
-  const buckets: T[][] = [];
-  const sources: AggregateSourceStatus[] = [];
-  const nextOffsets: Record<string, number> = { ...offsets };
-  const nextPages: Record<string, number> = { ...pages };
-  let hasMore = false;
-
-  settled.forEach((outcome, index) => {
-    const task = tasks[index];
-    if (outcome.status === "fulfilled") {
-      const res = outcome.value;
-      const madeProgress = res.items.length > 0;
-      const effectiveHasMore = Boolean(res.hasMore && madeProgress);
-      buckets.push(res.items);
-      nextOffsets[task.key] = task.offset + res.items.length;
-      nextPages[task.key] = madeProgress ? task.page + 1 : task.page;
-      sourceTotals[task.key] = res.total;
-      if (effectiveHasMore) hasMore = true;
-      sources.push({
-        key: task.key,
-        label: task.label,
-        count: res.items.length,
-        total: res.total,
-        hasMore: effectiveHasMore,
-      });
-    } else {
-      const reason = outcome.reason;
-      nextOffsets[task.key] = task.offset;
-      nextPages[task.key] = task.page;
-      sources.push({
-        key: task.key,
-        label: task.label,
-        count: 0,
-        total: sourceTotals[task.key] ?? 0,
-        hasMore: false,
-        error: reason instanceof Error ? reason.message : String(reason),
-      });
-    }
-  });
-
-  return {
-    items: interleaveSourceBuckets(buckets, getKey),
-    total: Object.values(sourceTotals).reduce((sum, val) => sum + val, 0),
-    hasMore,
-    sources,
-    nextOffsets,
-    nextPages,
-    sourceTotals,
-  };
+  return signal?.aborted ? canceled() : snapshot();
 };
 
 /**
@@ -325,12 +361,19 @@ export const searchAggregateSongs = (
   for (const platform of platforms) {
     if (onlyKeys && !onlyKeys.has(platform)) continue;
     const offset = offsets[platform] ?? 0;
+    const page = pages[platform] ?? 1;
+    const continuation = options.continuations?.[platform];
     tasks.push({
       key: platform,
       label: PLATFORM_SHORT_NAME[platform],
       offset,
-      page: pages[platform] ?? 1,
-      run: () => songsFn(platform, keyword, offset, perSourceLimit),
+      page,
+      run: () =>
+        songsFn(platform, keyword, offset, perSourceLimit, {
+          page,
+          continuation,
+          deferNeteaseMaster: Boolean(options.onEnrichedTracks),
+        }),
     });
   }
 
@@ -386,13 +429,18 @@ export const searchAggregateCovers = (
   for (const platform of platforms) {
     if (onlyKeys && !onlyKeys.has(platform)) continue;
     const offset = offsets[platform] ?? 0;
+    const page = pages[platform] ?? 1;
+    const continuation = options.continuations?.[platform];
     tasks.push({
       key: platform,
       label: PLATFORM_SHORT_NAME[platform],
       offset,
-      page: pages[platform] ?? 1,
+      page,
       run: async () => {
-        const res = await fetchFn(platform, keyword, offset, perSourceLimit);
+        const res = await fetchFn(platform, keyword, offset, perSourceLimit, {
+          page,
+          continuation,
+        });
         return {
           ...res,
           items: res.items.map((item) => ({ ...item, source: item.source ?? platform })),

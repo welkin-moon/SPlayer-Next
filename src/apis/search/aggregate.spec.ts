@@ -104,7 +104,7 @@ describe("aggregate search", () => {
     expect(retry.sources).toHaveLength(1);
     expect(retry.sources[0].error).toBeUndefined();
     expect(retry.items.map((item) => item.id)).toEqual(["qm-21"]);
-    expect(retry.nextOffsets.qqmusic).toBe(21);
+    expect(retry.nextOffsets.qqmusic).toBe(20);
     expect(retry.nextPages.qqmusic).toBe(3);
   });
 
@@ -125,6 +125,36 @@ describe("aggregate search", () => {
     expect(res.sources[0].hasMore).toBe(false);
     expect(res.nextOffsets.netease).toBe(20);
     expect(res.nextPages.netease).toBe(2);
+  });
+
+  it("取消时保留请求游标并丢弃随后结算的来源", async () => {
+    const slow = Promise.withResolvers<{ items: Track[]; total: number; hasMore: boolean }>();
+    const controller = new AbortController();
+    const onProgress = vi.fn();
+    const searchSongsFn = vi.fn(async (platform: Platform) =>
+      platform === "netease"
+        ? slow.promise
+        : { items: [makeTrack("1", "qqmusic")], total: 100, hasMore: true },
+    );
+    const pending = searchAggregateSongs("test", 20, {
+      pages: { qqmusic: 2 },
+      sourceTotals: { qqmusic: 90 },
+      signal: controller.signal,
+      onProgress,
+      deps: { platforms: ["netease", "qqmusic"], searchSongsFn },
+    });
+    await vi.waitFor(() => expect(onProgress).toHaveBeenCalledTimes(1));
+    controller.abort();
+    await expect(pending).resolves.toMatchObject({
+      items: [],
+      sources: [],
+      total: 0,
+      nextPages: { qqmusic: 2 },
+      sourceTotals: { qqmusic: 90 },
+    });
+    slow.resolve({ items: [makeTrack("2", "netease")], total: 1, hasMore: false });
+    await slow.promise;
+    expect(onProgress).toHaveBeenCalledTimes(1);
   });
 
   it("支持按来源键对聚合曲目与封面进行客户端筛选", () => {
@@ -173,7 +203,7 @@ describe("aggregate search", () => {
       deps: { platforms: ["netease", "kugou"], searchAlbumsFn },
     });
     expect(searchAlbumsFn).toHaveBeenCalledTimes(1);
-    expect(searchAlbumsFn).toHaveBeenCalledWith("kugou", "范特西", 1, 10);
+    expect(searchAlbumsFn).toHaveBeenCalledWith("kugou", "范特西", 0, 10, { page: 2 });
     expect(second.total).toBe(200);
   });
 

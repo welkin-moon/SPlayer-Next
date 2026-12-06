@@ -59,6 +59,8 @@ export interface YTMSearchResponse {
   message?: string;
   total: number;
   hasMore: boolean;
+  /** 搜索模块签发的下一页游标 */
+  nextContinuation?: string;
   songs?: YTMSong[];
   albums?: YTMAlbumItem[];
   artists?: YTMArtistItem[];
@@ -147,6 +149,7 @@ export interface YTMusicApiMap {
       type?: "songs" | "albums" | "artists" | "playlists" | number;
       page?: number;
       limit?: number;
+      continuation?: string;
     };
     response: YTMSearchResponse;
   };
