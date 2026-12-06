@@ -71,6 +71,18 @@ describe("优先播放下载文件", () => {
     expect(mocks.netease).not.toHaveBeenCalled();
   });
 
+  it("右键指定播放音质时下载文件查询限制到该档位，而不是误播其他档位", async () => {
+    const track: Track = { id: "1", title: "test", source: "netease", artists: [], duration: 1000 };
+    mocks.lookup.mockResolvedValueOnce("C:/downloads/master.flac");
+    const resolved = await resolveTrackSource(track, { qualityOverride: "jymaster" });
+    expect(mocks.lookup).toHaveBeenCalledWith({
+      source: "netease",
+      id: "1",
+      qualityLevel: "jymaster",
+    });
+    expect(resolved).toMatchObject({ source: "C:/downloads/master.flac", provider: "download" });
+  });
+
   it("流媒体下载按服务器身份查询，并跳过远端地址解析", async () => {
     mocks.lookup.mockResolvedValueOnce("C:/downloads/stream.flac");
     await resolveTrackSource({

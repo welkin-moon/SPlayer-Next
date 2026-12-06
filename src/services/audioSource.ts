@@ -492,6 +492,7 @@ export const resolveTrackSource = async (
       const downloaded = await window.api.download.lookup({
         source: track.source,
         id: track.id,
+        ...(options.qualityOverride ? { qualityLevel: songLevel } : {}),
         ...(track.source === "streaming"
           ? {
               serverId: track.serverId,

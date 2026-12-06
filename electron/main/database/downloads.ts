@@ -97,6 +97,7 @@ export const listCompletedPaths = (track: DownloadTrackIdentity): string[] => {
            AND json_extract(track_json, '$.originalId') = ?
            AND coalesce(json_extract(track_json, '$.serverRevision'), 0) = ?
          ))
+         AND (? IS NULL OR quality_level = ?)
        ORDER BY finished_at DESC, created_at DESC, task_id DESC`,
     )
     .all(
@@ -106,6 +107,8 @@ export const listCompletedPaths = (track: DownloadTrackIdentity): string[] => {
       track.serverId ?? null,
       track.originalId ?? null,
       track.serverRevision ?? 0,
+      track.qualityLevel ?? null,
+      track.qualityLevel ?? null,
     ) as {
     file_path: string;
   }[];

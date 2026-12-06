@@ -44,6 +44,9 @@ describe("下载记录精确查询", () => {
     upsert({ ...task, taskId: "failed", status: "failed" });
     upsert({ ...task, taskId: "no-path", filePath: undefined });
     expect(listCompletedPaths(task.track)).toEqual(["newer.flac", "older.flac"]);
+    expect(listCompletedPaths({ ...task.track, qualityLevel: "hq" })).toEqual(["older.flac"]);
+    expect(listCompletedPaths({ ...task.track, qualityLevel: "lossless" })).toEqual(["newer.flac"]);
+    expect(listCompletedPaths({ ...task.track, qualityLevel: "jymaster" })).toEqual([]);
   });
 
   it("流媒体的同名 ID 不会跨服务器命中", () => {

@@ -112,7 +112,10 @@ export interface EnqueueResult {
 export type DownloadTrackIdentity = Pick<
   Track,
   "source" | "id" | "serverId" | "originalId" | "serverRevision"
->;
+> & {
+  /** 选音质时仅查询对应档位，不误命中其他音质的本地文件 */
+  qualityLevel?: OnlineQualityLevel;
+};
 
 /** 渲染端下载 IPC 入口 */
 export interface DownloadApi {
