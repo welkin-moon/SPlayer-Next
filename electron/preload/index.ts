@@ -1,9 +1,20 @@
 import os from "os";
 import type { LyricFormat } from "lyric-kit";
-import type { PlaybackQueueSnapshot } from "@shared/types/music";
+import type { PlaybackQueueSnapshot, RendererPlaybackSettings } from "@shared/types/music";
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { electronAPI } from "@electron-toolkit/preload";
-import type { ExternalApiStatus, McpStatus, TaskbarLyricSettings } from "@shared/types/settings";
+import type {
+  DesktopWidgetSettings,
+  ExternalApiStatus,
+  McpStatus,
+  TaskbarLyricSettings,
+} from "@shared/types/settings";
+import type {
+  ConfigExportRequest,
+  ConfigExportResult,
+  ConfigImportResult,
+  ConfigReplaceOptions,
+} from "@shared/config/backup";
 import type {
   PluginInfo,
   PluginGrant,
@@ -40,7 +51,7 @@ import type {
   PlaylistUpdateInput,
 } from "@shared/types/playlist";
 import type { CjkTransformMode } from "@shared/types/opencc";
-import type { DownloadTrackIdentity } from "@shared/types/download";
+import type { DownloadedAudio, DownloadTrackIdentity } from "@shared/types/download";
 import type {
   AutoMixComponentStatus,
   AutoMixComponentId,
@@ -99,14 +110,13 @@ const api = {
     set: (keyPath: string, value: unknown) => ipcRenderer.invoke("config:set", keyPath, value),
     getAll: () => ipcRenderer.invoke("config:getAll"),
     reset: () => ipcRenderer.invoke("config:reset"),
-    replaceAll: (config: unknown) => ipcRenderer.invoke("config:replaceAll", config),
-    exportToFile: (
-      payload: unknown,
-    ): Promise<{ ok: boolean; reason?: "canceled" | "writeFailed" }> =>
-      ipcRenderer.invoke("config:exportToFile", payload),
-    importFromFile: (): Promise<
-      { ok: true; data: unknown } | { ok: false; reason: "canceled" | "readFailed" | "parseFailed" }
-    > => ipcRenderer.invoke("config:importFromFile"),
+    replaceAll: (config: unknown, options?: ConfigReplaceOptions) =>
+      ipcRenderer.invoke("config:replaceAll", config, options),
+    exportToFile: (request: ConfigExportRequest): Promise<ConfigExportResult> =>
+      ipcRenderer.invoke("config:exportToFile", request),
+    importFromFile: (): Promise<ConfigImportResult> => ipcRenderer.invoke("config:importFromFile"),
+    onChanged: (callback: (payload: { keyPath: string; value: unknown }) => void) =>
+      subscribe<{ keyPath: string; value: unknown }>("config:changed", callback),
   },
   player: {
     /**
@@ -237,7 +247,7 @@ const api = {
     // 同步当前歌曲喜欢状态到主进程（供托盘菜单显示）
     syncLikeState: (liked: boolean) => ipcRenderer.send("player:syncLikeState", liked),
     // 广播播放控制事件到所有渲染进程
-    dispatch: (type: string) => ipcRenderer.send("player:dispatch", type),
+    dispatch: (type: string, data?: unknown) => ipcRenderer.send("player:dispatch", type, data),
     /**
      * 回传主窗口的队列查询结果
      * @param requestId - 队列查询标识
@@ -245,6 +255,13 @@ const api = {
      */
     respondQueue: (requestId: string, snapshot: PlaybackQueueSnapshot) =>
       ipcRenderer.send(`player:queue-response:${requestId}`, snapshot),
+    /**
+     * 回传主窗口的渲染端播放配置快照
+     * @param requestId - 配置查询标识
+     * @param settings - 渲染端播放配置快照
+     */
+    respondRendererSettings: (requestId: string, settings: RendererPlaybackSettings) =>
+      ipcRenderer.send(`player:renderer-settings-response:${requestId}`, settings),
     /**
      * 回传外部定位请求的结果
      * @param requestId - 定位请求标识
@@ -293,6 +310,8 @@ const api = {
     relaunch: () => ipcRenderer.invoke("system:relaunch"),
     // 测试当前网络代理
     testNetworkProxy: () => ipcRenderer.invoke("system:testNetworkProxy"),
+    // 测试当前 YouTube Music 独立代理
+    testYTMusicProxy: () => ipcRenderer.invoke("system:testYTMusicProxy"),
     // 订阅主进程下发的 orpheus 唤起 URL
     onProtocolUrl: (callback: (url: string) => void) =>
       subscribe<string>("protocol:orpheus", callback),
@@ -376,6 +395,7 @@ const api = {
     importLegacy: (records: LegacyPlaylistRecord[]) =>
       ipcRenderer.invoke("playlist:importLegacy", records),
     clear: () => ipcRenderer.invoke("playlist:clear"),
+    onChanged: (callback: () => void) => subscribe<void>("playlist:changed", callback),
   },
   window: {
     ready: (): Promise<void> => ipcRenderer.invoke("window:ready"),
@@ -414,6 +434,15 @@ const api = {
     // 订阅任务栏歌词窗口开关状态
     onTaskbarLyricVisibilityChange: (callback: (open: boolean) => void) =>
       subscribe<boolean>("taskbarLyric:visibilityChange", callback),
+    // 切换桌面小组件窗口
+    toggleDesktopWidget: () => ipcRenderer.invoke("window:toggleDesktopWidget"),
+    // 关闭桌面小组件窗口
+    closeDesktopWidget: () => ipcRenderer.invoke("window:closeDesktopWidget"),
+    // 查询桌面小组件窗口是否打开
+    isDesktopWidgetOpen: () => ipcRenderer.invoke("window:isDesktopWidgetOpen"),
+    // 订阅桌面小组件窗口开关状态
+    onDesktopWidgetVisibilityChange: (callback: (open: boolean) => void) =>
+      subscribe<boolean>("desktopWidget:visibilityChange", callback),
     // 主窗口控制
     minimize: () => ipcRenderer.send("window:minimize"),
     toggleMaximize: () => ipcRenderer.send("window:toggleMaximize"),
@@ -477,6 +506,17 @@ const api = {
     // 订阅任务栏歌词配置变化
     onConfigChange: (callback: (config: TaskbarLyricSettings) => void) =>
       subscribe<TaskbarLyricSettings>("taskbarLyric:configChange", callback),
+  },
+  desktopWidget: {
+    // 订阅桌面小组件配置变化
+    onConfigChange: (callback: (config: DesktopWidgetSettings) => void) =>
+      subscribe<DesktopWidgetSettings>("desktopWidget:configChange", callback),
+    // 拖拽移动，尺寸由主进程权威缓存决定
+    move: (x: number, y: number) => ipcRenderer.send("desktopWidget:move", x, y),
+    // 拖拽结束后执行磁吸对齐并保存坐标
+    saveState: () => ipcRenderer.send("desktopWidget:saveState"),
+    // 弹出原生右键菜单
+    showContextMenu: () => ipcRenderer.send("desktopWidget:showContextMenu"),
   },
   plugins: {
     /**
@@ -627,7 +667,7 @@ const api = {
     clearFinished: () => ipcRenderer.invoke("download:clearFinished"),
     // 拉取全部任务
     list: () => ipcRenderer.invoke("download:list"),
-    lookup: (track: DownloadTrackIdentity): Promise<string | null> =>
+    lookup: (track: DownloadTrackIdentity): Promise<DownloadedAudio | null> =>
       ipcRenderer.invoke("download:lookup", track),
     // 选择下载目录
     pickDir: () => ipcRenderer.invoke("download:pickDir"),
@@ -665,6 +705,12 @@ const api = {
     // 订阅当前曲目歌词偏移变化
     onLyricOffsetChange: (callback: (data: unknown) => void) =>
       subscribe("nowPlaying:lyric-offset-change", callback),
+    // 订阅当前曲目喜欢状态变化
+    onLikeChange: (callback: (data: { liked: boolean }) => void) =>
+      subscribe<{ liked: boolean }>("nowPlaying:like-change", callback),
+    // 订阅当前播放器音量变化
+    onVolumeChange: (callback: (data: { volume: number }) => void) =>
+      subscribe<{ volume: number }>("nowPlaying:volume-change", callback),
   },
   motionCover: {
     // 解析曲目的动态封面
@@ -672,6 +718,12 @@ const api = {
       ipcRenderer.invoke("motionCover:resolve", track, source),
   },
   theme: {
+    /**
+     * 读取已导入的 HTML 背景
+     * @param url - 应用生成的背景地址
+     */
+    readBackgroundHtml: (url: string): Promise<string | null> =>
+      ipcRenderer.invoke("theme:readBackgroundHtml", url),
     // 弹出文件选择框
     pickBackgroundImage: (): Promise<string | null> =>
       ipcRenderer.invoke("theme:pickBackgroundImage"),
@@ -870,6 +922,16 @@ const api = {
     // 同步喜欢
     love: (artist: string, track: string, loved: boolean) =>
       ipcRenderer.invoke("lastfm:love", artist, track, loved),
+  },
+  lan: {
+    /** 返回桌面 IndexedDB 中的本地红心列表 */
+    respondFavorites: (requestId: string, ids: string[]) =>
+      ipcRenderer.send("lan:favorites:" + requestId, ids),
+    listInterfaces: () => ipcRenderer.invoke("lan:listInterfaces"),
+    status: () => ipcRenderer.invoke("lan:status"),
+    start: (address: string, port?: number, password?: string) =>
+      ipcRenderer.invoke("lan:start", address, port, password),
+    stop: () => ipcRenderer.invoke("lan:stop"),
   },
   externalApi: {
     // 重启外部 API 服务

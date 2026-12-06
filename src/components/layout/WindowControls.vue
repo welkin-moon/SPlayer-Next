@@ -13,6 +13,9 @@ const props = defineProps<{
 }>();
 
 const { isMaximized, isBorderless, minimize, toggleMaximize, close, quit } = useWindowControls();
+/** 窄视口下收紧窗口控制按钮尺寸与间距 */
+const isCompactControls = useMediaQuery("(max-width: 639.98px)");
+const buttonSize = computed(() => (isCompactControls.value ? 34 : 40));
 
 const onClose = (): void => {
   props.directQuit ? quit() : close();
@@ -20,13 +23,13 @@ const onClose = (): void => {
 </script>
 
 <template>
-  <div v-if="isBorderless" class="flex items-center gap-3 shrink-0">
+  <div v-if="isBorderless" class="flex items-center gap-1.5 sm:gap-3 shrink-0">
     <SButton
       class="window-control-button app-no-drag"
       :type="cover ? 'cover' : undefined"
       :variant="cover ? 'ghost' : 'tertiary'"
       circle
-      :size="40"
+      :size="buttonSize"
       :icon-size="16"
       @click="minimize"
     >
@@ -37,7 +40,7 @@ const onClose = (): void => {
       :type="cover ? 'cover' : undefined"
       :variant="cover ? 'ghost' : 'tertiary'"
       circle
-      :size="40"
+      :size="buttonSize"
       :icon-size="16"
       @click="toggleMaximize"
     >
@@ -50,7 +53,7 @@ const onClose = (): void => {
       :type="cover ? 'cover' : undefined"
       :variant="cover ? 'ghost' : 'tertiary'"
       circle
-      :size="40"
+      :size="buttonSize"
       @click="onClose"
     >
       <template #icon><IconX /></template>
@@ -67,6 +70,12 @@ const onClose = (): void => {
   content: "";
   position: absolute;
   inset: -12px -6px;
+}
+
+@media (max-width: 639.98px) {
+  .window-control-button::before {
+    inset: -12px -3px;
+  }
 }
 
 .window-control-button-close::before {

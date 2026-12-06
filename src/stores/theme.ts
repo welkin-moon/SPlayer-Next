@@ -1,3 +1,4 @@
+import { parseBackgroundUrl } from "@shared/utils/background";
 import type { ThemeMode, ThemeSource, AppearanceStyle, ImageBackgroundConfig } from "@/types/theme";
 import {
   generatePalette,
@@ -33,6 +34,7 @@ export const useThemeStore = defineStore(
       dim: 0.4,
       scale: 1.2,
     });
+    const backgroundFailure = ref<"file" | "video">();
     /** 从背景图提取的主色 */
     const imageBackgroundColor = ref<string | null>(null);
 
@@ -104,9 +106,14 @@ export const useThemeStore = defineStore(
       source.value = newSource;
     };
 
-    /** 重新提取背景图主色 */
+    /**
+     * 仅从静态图片提取背景主色，丢弃替换前发起的取色结果
+     * @param src - 当前背景地址
+     */
     const refreshImageColor = async (src: string): Promise<void> => {
-      imageBackgroundColor.value = src ? await extractColorFromImageUrl(src) : null;
+      const color =
+        parseBackgroundUrl(src)?.kind === "image" ? await extractColorFromImageUrl(src) : null;
+      if (imageBackground.src === src) imageBackgroundColor.value = color;
     };
 
     /** 初始化 */
@@ -121,8 +128,10 @@ export const useThemeStore = defineStore(
       watch(
         () => imageBackground.src,
         (src) => {
+          backgroundFailure.value = undefined;
           void refreshImageColor(src);
         },
+        { flush: "sync" },
       );
       // 影响渲染的值变化
       watch([isDark, effectiveColor, source, effectiveGlobalTint, coverColor, effectiveStyle], () =>
@@ -139,6 +148,7 @@ export const useThemeStore = defineStore(
       appearanceStyle,
       imageBackground,
       imageBackgroundColor,
+      backgroundFailure,
       isDark,
       activeColor,
       effectiveStyle,

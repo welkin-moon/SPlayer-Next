@@ -1,4 +1,11 @@
-import type { MediaInfo, PlaybackContext, Track, TrackDetail } from "@shared/types/player";
+import type {
+  AudioQuality,
+  MediaInfo,
+  PlaybackContext,
+  ResolvedQualityMeta,
+  Track,
+  TrackDetail,
+} from "@shared/types/player";
 import type { LyricFormat, LyricInput, LyricLine } from "lyric-kit";
 import type { LyricData } from "@shared/types/lyrics";
 
@@ -87,8 +94,15 @@ export const useMediaStore = defineStore("media", () => {
    * 保留身份字段（id/source/serverId/originalId/platform/path）
    * 对未设置/空值的展示字段做兜底填充（duration），并以引擎实际解码出的 quality 为准
    * streaming 源的 cover/title/artist/album 已经是服务器返回的权威值，绝不被引擎覆盖
+   * @param info - 引擎从音频流提取的元数据
+   * @param newDetail - 歌曲详细信息
+   * @param resolvedMeta - 在线音源解析返回的档位、文件大小与大小绑定标志
    */
-  const enrichTrack = (info: MediaInfo, newDetail?: TrackDetail): void => {
+  const enrichTrack = (
+    info: MediaInfo,
+    newDetail?: TrackDetail,
+    resolvedMeta?: ResolvedQualityMeta,
+  ): void => {
     if (!track.value) return;
     const isStreaming = track.value.source === "streaming";
     // 标题为文件名去后缀派生（如拖拽播放）时，让位给引擎提取的内嵌标签标题
@@ -96,6 +110,26 @@ export const useMediaStore = defineStore("media", () => {
     const stem = fileName.replace(/\.[^.]+$/, "");
     const hasExplicitTitle = !!track.value.title && track.value.title !== stem;
     const hasExplicitArtists = track.value.artists && track.value.artists.length > 0;
+    const baseQuality =
+      info.quality ??
+      newDetail?.quality ??
+      (resolvedMeta?.bindFileSize ? undefined : track.value.quality);
+    const mergedQuality: AudioQuality | undefined = resolvedMeta?.qualityLevel
+      ? {
+          sampleRate: baseQuality?.sampleRate ?? 0,
+          channels: baseQuality?.channels ?? 0,
+          bitsPerSample: baseQuality?.bitsPerSample ?? 0,
+          bitRate: baseQuality?.bitRate ?? 0,
+          codec: baseQuality?.codec ?? "",
+          level: resolvedMeta.qualityLevel,
+        }
+      : baseQuality;
+    const hasResolvedSize = typeof resolvedMeta?.fileSize === "number" && resolvedMeta.fileSize > 0;
+    const nextFileSize = hasResolvedSize
+      ? resolvedMeta.fileSize
+      : resolvedMeta?.bindFileSize
+        ? undefined
+        : track.value.fileSize;
     track.value = {
       ...track.value,
       title: hasExplicitTitle ? track.value.title : info.title || track.value.title,
@@ -107,9 +141,24 @@ export const useMediaStore = defineStore("media", () => {
       album: track.value.album ?? info.album,
       duration: track.value.duration > 0 ? track.value.duration : info.duration,
       cover: isStreaming ? track.value.cover : (track.value.cover ?? info.cover),
-      quality: info.quality ?? track.value.quality,
+      fileSize: nextFileSize,
+      quality: mergedQuality,
     };
-    if (newDetail) detail.value = newDetail;
+    if (newDetail) {
+      detail.value = resolvedMeta?.qualityLevel
+        ? {
+            ...newDetail,
+            quality: {
+              sampleRate: newDetail.quality?.sampleRate ?? 0,
+              channels: newDetail.quality?.channels ?? 0,
+              bitsPerSample: newDetail.quality?.bitsPerSample ?? 0,
+              bitRate: newDetail.quality?.bitRate ?? 0,
+              codec: newDetail.quality?.codec ?? "",
+              level: resolvedMeta.qualityLevel,
+            },
+          }
+        : newDetail;
+    }
   };
 
   /**

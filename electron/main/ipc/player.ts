@@ -22,6 +22,8 @@ import * as streamingPlayback from "@main/services/streaming/playback";
 import { invalidateStreamingSession } from "@main/services/streaming/adapters/resolve";
 import { fetchBytes } from "@main/utils/fetchBytes";
 import { getPlayer, resetPlayer, onPlayerCreated, onPlayerReset } from "@main/services/engine";
+import { createYTMusicStreamRelayUrl } from "@main/apis/ytmusic/core/streamProxy";
+import { isTrustedAudioStreamUrl } from "@main/apis/ytmusic/core/stream";
 import { playerControl } from "@main/services/playerControl";
 import {
   cancelPendingReinit,
@@ -455,7 +457,10 @@ export const registerPlayerIpc = (): void => {
       preference?: TransitionPreference,
       options?: AutoMixPrepareOptions,
     ): Promise<PreparedTrackResult> => {
-      const ready = await prepareNextTrack(id, source, startMs, preference, options);
+      const preparedSource = isTrustedAudioStreamUrl(source)
+        ? await createYTMusicStreamRelayUrl(source)
+        : source;
+      const ready = await prepareNextTrack(id, preparedSource, startMs, preference, options);
       const plan = ready ? getPreparedAutoMixPlan(id) : undefined;
       return {
         ready,
@@ -616,6 +621,10 @@ export const registerPlayerIpc = (): void => {
           : undefined;
       if (seq !== loadSeq || inst !== getPlayer()) return fail(ErrorCode.LOAD_SUPERSEDED);
       source = streamingSource?.url ?? source;
+      if (authoritative?.source === "ytmusic" && /^https?:\/\//i.test(source)) {
+        source = await createYTMusicStreamRelayUrl(source, [], authoritative.id);
+        if (seq !== loadSeq || inst !== getPlayer()) return fail(ErrorCode.LOAD_SUPERSEDED);
+      }
       const loadingEvent = {
         type: "status",
         data: {
@@ -827,6 +836,7 @@ export const registerPlayerIpc = (): void => {
     try {
       getPlayer().setVolume(volume);
       mediaService.setVolume(volume);
+      nowPlaying.setVolumeState(volume);
       return { success: true };
     } catch (error) {
       return fail(ErrorCode.UNKNOWN, error);
@@ -1085,7 +1095,7 @@ export const registerPlayerIpc = (): void => {
     });
   });
 
-  // 渲染进程同步当前歌曲喜欢状态到托盘、缩略图工具栏与外部 API 快照
+  // 渲染进程同步当前歌曲喜欢状态到托盘、缩略图工具栏、外部小组件与外部 API 快照
   ipcMain.on("player:syncLikeState", (_event, liked: boolean) => {
     setTrayLikeState(liked);
     getThumbar()?.updateLike(liked);
@@ -1093,8 +1103,8 @@ export const registerPlayerIpc = (): void => {
   });
 
   // 转发渲染端发起的播放控制
-  ipcMain.on("player:dispatch", (_event, type: string) => {
-    sendToMain("player:event", { type });
+  ipcMain.on("player:dispatch", (_event, type: string, data?: unknown) => {
+    sendToMain("player:event", data === undefined ? { type } : { type, data });
   });
 
   // 系统媒体事件处理

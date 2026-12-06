@@ -1,6 +1,14 @@
-import type { Album, Artist, AudioQuality, Playlist, Track } from "@shared/types/player";
+import type {
+  Album,
+  Artist,
+  AudioQuality,
+  Playlist,
+  QualityFileSizes,
+  Track,
+} from "@shared/types/player";
 import type { UserSubcount } from "@/types/user";
 import type { NeteaseSong } from "@shared/types/platform/netease";
+import type { OnlineQualityLevel } from "@shared/types/plugin";
 
 /** NCM mark 位标识中的脏标（1 << 20） */
 const NETEASE_EXPLICIT_MARK = 1 << 20;
@@ -35,37 +43,89 @@ export const withPicSize = (url: string | undefined, size = 300): string | undef
 };
 
 /**
- * 根据 song 对象选择最佳音质
+ * 提取 song 各音质档位的文件大小（字节）
  * @param song - 原始 song 对象
- * @returns 最佳音质
+ * @returns 各档位文件大小映射，均未知时返回 undefined
  */
-const pickQuality = (song: NeteaseSong): AudioQuality | undefined => {
+const extractQualitySizes = (song: NeteaseSong): QualityFileSizes | undefined => {
+  const sizes: QualityFileSizes = {};
+  if (song.l?.size && song.l.size > 0) sizes.lq = song.l.size;
+  if (song.m?.size && song.m.size > 0) sizes.sq = song.m.size;
+  if (song.h?.size && song.h.size > 0) sizes.hq = song.h.size;
+  if (song.sq?.size && song.sq.size > 0) sizes.lossless = song.sq.size;
+  if (song.hr?.size && song.hr.size > 0) sizes["hi-res"] = song.hr.size;
+  return Object.keys(sizes).length > 0 ? sizes : undefined;
+};
+
+/** 目录音频元数据只包含码率与采样率，位深、声道留待真实音频解码确认。 */
+const extractQualitySpecs = (
+  song: NeteaseSong,
+): Partial<Record<OnlineQualityLevel, AudioQuality>> | undefined => {
+  const entries = [
+    ["lq", song.l, "mp3"],
+    ["sq", song.m, "mp3"],
+    ["hq", song.h, "mp3"],
+    ["lossless", song.sq, "flac"],
+    ["hi-res", song.hr, "flac"],
+  ] as const;
+  const specs: Partial<Record<OnlineQualityLevel, AudioQuality>> = {};
+  for (const [level, source, codec] of entries) {
+    if (!source) continue;
+    specs[level] = {
+      sampleRate: source.sr ?? 0,
+      bitRate: source.br ?? 0,
+      bitsPerSample: 0,
+      channels: 0,
+      codec,
+      level,
+    };
+  }
+  return Object.keys(specs).length ? specs : undefined;
+};
+
+/**
+ * 根据 song 对象选择最佳音质与对应文件大小
+ * @param song - 原始 song 对象
+ * @returns 最佳音质及文件大小
+ */
+const pickQuality = (
+  song: NeteaseSong,
+): { quality: AudioQuality; fileSize?: number } | undefined => {
   if (song.hr) {
     return {
-      codec: "flac",
-      sampleRate: Math.max(song.hr.sr ?? 0, 96000),
-      bitsPerSample: 24,
-      bitRate: song.hr.br,
-      channels: 2,
+      fileSize: song.hr.size > 0 ? song.hr.size : undefined,
+      quality: {
+        codec: "flac",
+        sampleRate: Math.max(song.hr.sr ?? 0, 96000),
+        bitsPerSample: 24,
+        bitRate: song.hr.br,
+        channels: 2,
+      },
     };
   }
   if (song.sq) {
     return {
-      codec: "flac",
-      sampleRate: song.sq.sr,
-      bitsPerSample: 16,
-      bitRate: song.sq.br,
-      channels: 2,
+      fileSize: song.sq.size > 0 ? song.sq.size : undefined,
+      quality: {
+        codec: "flac",
+        sampleRate: song.sq.sr,
+        bitsPerSample: 16,
+        bitRate: song.sq.br,
+        channels: 2,
+      },
     };
   }
   const mp3 = song.h ?? song.m ?? song.l;
   if (mp3) {
     return {
-      codec: "mp3",
-      sampleRate: mp3.sr,
-      bitsPerSample: 16,
-      bitRate: mp3.br,
-      channels: 2,
+      fileSize: mp3.size > 0 ? mp3.size : undefined,
+      quality: {
+        codec: "mp3",
+        sampleRate: mp3.sr,
+        bitsPerSample: 16,
+        bitRate: mp3.br,
+        channels: 2,
+      },
     };
   }
   return undefined;
@@ -106,6 +166,9 @@ export const songToTrack = (song: NeteaseSong): Track => {
   const cover = withPicSize(album?.picUrl);
   const coverOriginal = withPicSize(album?.picUrl, 1024);
   const comment = aliasList?.find((s) => s?.trim()) ?? undefined;
+  const audio = pickQuality(song);
+  const qualitySizes = extractQualitySizes(song);
+  const qualitySpecs = extractQualitySpecs(song);
   const year = parsePublishYear(song.publishTime ?? album?.publishTime);
   const track = song.no && song.no > 0 ? song.no : undefined;
   return {
@@ -123,7 +186,10 @@ export const songToTrack = (song: NeteaseSong): Track => {
     duration: song.dt ?? song.duration ?? 0,
     cover,
     coverOriginal,
-    quality: pickQuality(song),
+    fileSize: audio?.fileSize,
+    quality: audio?.quality,
+    qualitySizes,
+    qualitySpecs,
     fee: song.fee,
     explicit: song.mark != null && (song.mark & NETEASE_EXPLICIT_MARK) !== 0 ? true : undefined,
     cloud: song.pc != null ? true : undefined,

@@ -66,7 +66,14 @@ pub(super) fn open_source(
     let failure = Arc::new(Mutex::new(None));
     let remote = source.starts_with("http://") || source.starts_with("https://");
     let (reader, cancel) = if remote {
-        let proxy = HTTP_PROXY.read().clone();
+        // 环回代理（如本机 YTMusic 中继）直连，不走外部网络代理
+        let is_loopback =
+            source.starts_with("http://127.0.0.1:") || source.starts_with("http://[::1]:");
+        let proxy = if is_loopback {
+            HttpProxy::Direct
+        } else {
+            HTTP_PROXY.read().clone()
+        };
         let http = HttpAudioSource::new_with_proxy(source, &cancel_handle, &proxy)?;
         let input = ObservedInput {
             inner: http,

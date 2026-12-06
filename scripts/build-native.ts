@@ -33,6 +33,10 @@ const modules: NativeModule[] = [
     enabled: process.platform === "win32",
   },
   {
+    name: "desktop-widget",
+    enabled: process.platform === "win32",
+  },
+  {
     name: "opencc",
   },
 ];

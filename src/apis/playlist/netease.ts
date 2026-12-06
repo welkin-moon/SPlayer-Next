@@ -2,6 +2,7 @@ import type { Playlist, Track } from "@shared/types/player";
 import { netease as neteaseApi } from "@/apis/netease";
 import { ensureOk, songsToTracks, toPlaylist } from "@/utils/format/netease";
 import { songsByIds } from "@/apis/song/netease";
+import { withVerifiedNeteaseMaster } from "@/apis/song/neteaseMaster";
 
 /** song_detail 单批上限 */
 const SONG_DETAIL_BATCH = 500;
@@ -40,7 +41,8 @@ export const fetchPlaylist = async (
   options.onMeta?.(toPlaylist(raw));
   options.onTrackIds?.((raw.trackIds ?? []).map((item: { id: number }) => String(item.id)));
 
-  const firstBatch = songsToTracks(raw.tracks);
+  const firstBatch = await withVerifiedNeteaseMaster(songsToTracks(raw.tracks));
+  if (options.signal?.aborted) return;
   if (firstBatch.length > 0) options.onBatch?.(firstBatch);
 
   const have = new Set(firstBatch.map((t) => Number(t.id)));
@@ -51,7 +53,7 @@ export const fetchPlaylist = async (
   for (let i = 0; i < missing.length; i += SONG_DETAIL_BATCH) {
     if (options.signal?.aborted) return;
     const chunk = missing.slice(i, i + SONG_DETAIL_BATCH);
-    const batch = await songsByIds(chunk);
+    const batch = await withVerifiedNeteaseMaster(await songsByIds(chunk));
     if (options.signal?.aborted) return;
     if (batch.length > 0) options.onBatch?.(batch);
   }

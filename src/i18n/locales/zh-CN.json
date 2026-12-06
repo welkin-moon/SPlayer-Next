@@ -402,6 +402,8 @@
   },
   "search": {
     "title": "搜索",
+    "aggregate": "聚合",
+    "allSources": "全部",
     "plugins": "插件",
     "pluginSource": "选择音源",
     "titleSuffix": "的搜索结果",
@@ -409,6 +411,9 @@
     "noResults": "没有找到匹配内容",
     "noResultsHint": "换个关键词或切换音源试试",
     "errorTitle": "搜索失败",
+    "allSourcesFailed": "所有音源均搜索失败，请稍后重试",
+    "loadMore": "加载更多",
+    "retryFailedSources": "重试 {sources}",
     "tabs": {
       "songs": "单曲",
       "albums": "专辑",
@@ -582,6 +587,7 @@
     "context": {
       "play": "播放",
       "playNext": "下一首播放",
+      "playQuality": "按音质播放",
       "showInExplorer": "打开文件位置",
       "copyFile": "复制歌曲文件",
       "copyPath": "复制文件路径",
@@ -589,6 +595,7 @@
       "download": "下载歌曲",
       "deleteFile": "删除文件",
       "searchSame": "同名搜索",
+      "sourceAggregate": "查看其他音源",
       "more": "更多操作",
       "copyTitle": "复制歌曲名称",
       "copyId": "复制歌曲 ID",
@@ -613,12 +620,53 @@
       "addedToNext": "已添加到下一曲播放"
     }
   },
+  "sourceAggregate": {
+    "title": "聚合音源",
+    "queryPlaceholder": "输入关键词重新检索音源",
+    "refresh": "检索",
+    "searching": "正在跨平台检索可用音源",
+    "searchFailed": "聚合检索失败",
+    "empty": "未找到匹配的候选音源",
+    "current": "当前",
+    "playAction": "播放",
+    "switchAction": "切换",
+    "switchedToast": "已切换至 {source} 音源",
+    "playingToast": "正在播放 {source} 音源",
+    "switchFailed": "音源加载失败，已保留原曲目",
+    "sourceUnavailable": "该音源已不可用",
+    "match": {
+      "exact": "精准匹配",
+      "high": "高度匹配",
+      "medium": "近似匹配"
+    }
+  },
   "quality": {
+    "actualPlayback": "当前播放",
+    "badge": {
+      "playing": "当前播放",
+      "downloaded": "已下载",
+      "cached": "已缓存"
+    },
+    "container": "封装格式",
+    "catalogHighest": "已知最高档位 {quality}",
+    "selectionPreference": "HQ、SQ 和 LQ 为选流偏好，编码和码率由实际音源决定",
     "outputInfo": "输出信息",
     "outputSection": "输出信息",
+    "masterAvailable": "母带可选",
+    "masterAvailableHint": "网易云已验证当前账号可获取完整母带流；实际播放格式请查看输出信息",
+    "sourceSection": "当前音源",
+    "sourceResolution": "实际规格",
+    "sourceProvider": "音源平台",
+    "sourceBitRate": "音源码率",
+    "sourceLocal": "本地文件",
+    "sourceStreaming": "流媒体服务",
+    "sourcePlugin": "插件音源",
     "outputMode": "输出模式",
     "dspSection": "音频处理",
     "details": "音质详情",
+    "tier": "音质档位",
+    "fileSize": "文件大小",
+    "clickForMore": "点击查看完整输出信息",
     "codec": "编码格式",
     "sampleRate": "采样率",
     "bitDepth": "位深",
@@ -828,6 +876,7 @@
       "desktopLyric": "桌面歌词",
       "dynamicIsland": "灵动岛歌词",
       "taskbarLyric": "任务栏歌词",
+      "desktopWidget": "桌面小组件",
       "theme": "主题与颜色",
       "appearanceStyle": "外观风格",
       "layout": "布局",
@@ -842,6 +891,7 @@
       "musicSpectrum": "音乐频谱",
       "discord": "Discord RPC",
       "lastfm": "Last.fm",
+      "lanWeb": "局域网网页",
       "externalApi": "外部 API",
       "mcp": "MCP",
       "aiModel": "AI 模型",
@@ -1000,7 +1050,11 @@
       "sq": "较高 (SQ)",
       "hq": "极高 (HQ)",
       "lossless": "无损 (Lossless)",
-      "hi-res": "高解析度无损 (Hi-Res)"
+      "hi-res": "高解析度无损 (Hi-Res)",
+      "jyeffect": "高清臻音 (Spatial)",
+      "sky": "沉浸环绕声 (Sky)",
+      "vivid": "臻品音质 (Vivid)",
+      "jymaster": "超清母带 (Master)"
     },
     "allowTrialPlay": {
       "label": "允许播放试听",
@@ -1072,6 +1126,7 @@
       "qqmusic": "优先 QM",
       "kugou": "优先 KG",
       "netease": "优先 NCM",
+      "ytmusic": "优先 YTM",
       "self": "跟随自身"
     },
     "lyricSourceOrder": {
@@ -1189,6 +1244,7 @@
         "toggleDesktopLyric": "切换桌面歌词",
         "toggleDynamicIsland": "切换灵动岛",
         "toggleTaskbarLyric": "切换任务栏歌词",
+        "toggleDesktopWidget": "切换桌面小组件",
         "openPlayer": "打开播放界面",
         "closePlayer": "关闭播放界面",
         "togglePlaylist": "展开 / 收起播放列表",
@@ -1637,6 +1693,51 @@
       "label": "逐字高亮",
       "description": "按单词进度逐字渲染高亮"
     },
+    "desktopWidgetEnabled": {
+      "label": "开启桌面小组件",
+      "description": "在桌面悬浮显示轻量播放控制与歌词卡片"
+    },
+    "desktopWidgetPreset": {
+      "label": "小组件尺寸",
+      "description": "切换桌面小组件的布局样式与默认大小",
+      "compact": "紧凑条",
+      "medium": "标准卡片",
+      "large": "大卡片"
+    },
+    "desktopWidgetTheme": {
+      "label": "外观主题",
+      "description": "选择小组件的毛玻璃表面风格",
+      "dark": "深色毛玻璃",
+      "light": "浅色毛玻璃",
+      "cover": "封面色调"
+    },
+    "desktopWidgetPinMode": {
+      "label": "窗口层级",
+      "description": "控制小组件置顶、常规展示或贴靠 Windows 桌面层（支持 Win+D 保留）",
+      "alwaysOnTop": "始终置顶",
+      "normal": "常规层级",
+      "desktop": "贴靠桌面层"
+    },
+    "desktopWidgetOpacity": {
+      "label": "卡片不透明度",
+      "description": "调节小组件背景表面的透明程度"
+    },
+    "desktopWidgetLocked": {
+      "label": "锁定位置",
+      "description": "禁止拖拽移动桌面小组件"
+    },
+    "desktopWidgetMagneticSnap": {
+      "label": "边缘磁吸",
+      "description": "拖拽靠近屏幕工作区边缘时自动吸附对齐"
+    },
+    "desktopWidgetShowLyric": {
+      "label": "显示同步歌词",
+      "description": "在标准卡片和大卡片中实时显示当前播放歌词"
+    },
+    "desktopWidgetShowTranslation": {
+      "label": "显示歌词翻译",
+      "description": "歌词包含翻译时一并展示译文"
+    },
     "playerBgType": {
       "label": "背景样式",
       "description": "全屏播放器的背景类型",
@@ -1736,13 +1837,16 @@
       "label": "外观风格",
       "description": "应用主背景的呈现方式",
       "solid": "纯色背景",
-      "image": "自定义图片"
+      "image": "自定义背景"
     },
     "backgroundImage": {
-      "label": "背景图片",
-      "description": "选择本地图片作为应用背景",
-      "select": "选择图片",
-      "replace": "更换图片",
+      "label": "背景文件",
+      "description": "请选择本地图片、HTML、MP4 或 MOV，HTML 支持内联样式和嵌入资源",
+      "select": "选择背景",
+      "importFailed": "无法导入背景，请检查文件格式和大小",
+      "fileFailed": "无法打开背景，请重新选择文件",
+      "videoFailed": "无法播放此视频，请尝试使用 H.264 编码的 MP4",
+      "replace": "更换背景",
       "clear": "清除"
     },
     "backgroundBlur": {
@@ -1755,7 +1859,7 @@
     },
     "backgroundScale": {
       "label": "缩放大小",
-      "description": "背景图的缩放倍数"
+      "description": "图片或视频背景的缩放倍数"
     },
     "layoutMode": {
       "label": "布局模式",
@@ -1907,6 +2011,9 @@
     "kgAccount": {
       "label": "酷狗音乐账号"
     },
+    "ytmAccount": {
+      "label": "YouTube Music 账号"
+    },
     "platformLogin": {
       "title": "登录 {name} 账号",
       "desc": "登录后可获取对应平台播放地址",
@@ -1921,12 +2028,16 @@
       "logoutConfirm": "确定要退出当前 {name} 账号（{user}）吗？",
       "cookieTitle": "设置 {name} Cookie",
       "cookiePlaceholder": "请输入 Cookie",
+      "ytmusicCookieHint": "请在浏览器登录 music.youtube.com，使用 Cookie-Editor 的「Export → Header String / JSON」、Netscape cookies.txt，或从开发者工具复制完整的 Cookie 请求头（仅粘贴单个 SAPISID 值无法登录）",
       "toast": {
         "loginSuccess": "{name} 登录成功：{user}",
         "loginFailed": "{name} 登录失败，请重试",
         "logoutDone": "已退出 {name} 登录",
         "cookieSuccess": "{name} Cookie 设置成功",
-        "cookieInvalid": "Cookie 无效，请检查后重试"
+        "cookieInvalid": "Cookie 无效，请检查后重试",
+        "missingSapisid": "未检测到 SAPISID，请粘贴完整的 Cookie 请求头或 Cookie-Editor 导出的 JSON",
+        "incompleteCookie": "Cookie 不完整（缺少 SID 等会话字段），请导出全部 Cookie 而非仅复制 SAPISID",
+        "networkError": "网络或代理连接失败，无法验证登录状态"
       }
     },
     "rememberWindowState": {
@@ -1982,6 +2093,30 @@
       "description": "测试代理配置是否可以正常连通",
       "success": "该代理可正常使用",
       "failed": "代理测试失败，请检查配置"
+    },
+    "ytmusicProxyMode": {
+      "label": "YouTube Music 独立代理",
+      "description": "仅为 YouTube Music 请求、播放和下载配置代理，不影响网易云 / QQ / 酷狗",
+      "follow": "跟随全局代理",
+      "direct": "直连（不使用代理）",
+      "http": "独立 HTTP 代理",
+      "https": "独立 HTTPS 代理",
+      "socks5": "独立 SOCKS5 代理"
+    },
+    "ytmusicProxyHost": {
+      "label": "YTM 代理服务器地址",
+      "description": "填写 YouTube Music 专用代理地址，例如 127.0.0.1",
+      "placeholder": "127.0.0.1"
+    },
+    "ytmusicProxyPort": {
+      "label": "YTM 代理服务器端口",
+      "description": "填写 YouTube Music 专用代理端口，例如 7890"
+    },
+    "ytmusicProxyTest": {
+      "label": "测试 YTM 代理",
+      "description": "测试当前配置是否可正常连通 YouTube Music",
+      "success": "YouTube Music 代理连通正常",
+      "failed": "YouTube Music 代理测试失败，请检查配置"
     },
     "neteaseRealIp": {
       "label": "使用真实IP地址",
@@ -2119,7 +2254,25 @@
       "description": "将当前的设置项导出为备份文件",
       "button": "备份",
       "exported": "备份已保存",
-      "failed": "备份失败"
+      "failed": "备份失败",
+      "dialogTitle": "导出配置备份",
+      "dialogDesc": "选择本次导出的内容范围，导出的文件可用于跨设备迁移或本地恢复",
+      "confirmExport": "选择保存位置",
+      "securityNote": "MCP 访问密钥、第三方服务加密凭据、账号登录态与搜索历史始终不会被导出",
+      "options": {
+        "portable": {
+          "label": "便携模式（推荐）",
+          "description": "排除本机扫描目录、下载与缓存路径、音频输出设备及窗口位置，适合迁移到其他设备"
+        },
+        "theme": {
+          "label": "包含主题与配色",
+          "description": "包含深浅色模式、配色来源、自定义主色与全局着色等外观偏好"
+        },
+        "uiPrefs": {
+          "label": "包含播放与界面偏好",
+          "description": "包含循环模式、随机模式、默认搜索平台与歌曲列表排序偏好"
+        }
+      }
     },
     "restore": {
       "label": "恢复设置",
@@ -2127,8 +2280,36 @@
       "button": "恢复",
       "confirmTitle": "恢复设置并重启？",
       "confirmDesc": "将用备份文件覆盖当前的设置项，应用会立即重启以让全部设置生效；本地音乐库、歌单与播放历史不受影响",
-      "invalid": "备份文件无效",
-      "failed": "恢复失败"
+      "confirmApply": "确认恢复并重启",
+      "invalid": "备份文件无效或不受支持",
+      "failed": "恢复失败",
+      "preview": {
+        "subtitle": "请核对以下备份摘要，确认后将覆盖对应设置并立即重启应用",
+        "fileName": "备份文件",
+        "mode": "备份模式",
+        "modePortable": "便携备份",
+        "modeFull": "同机完整备份",
+        "schemaVersion": "格式版本",
+        "appVersion": "导出软件版本",
+        "exportedAt": "导出时间",
+        "unknownTime": "未知",
+        "sectionsTitle": "将恢复以下配置区块",
+        "portableKeepNote": "本机 MCP 访问密钥、本地路径、音频输出设备、窗口位置、音乐库、歌单与账号状态将保持不变",
+        "fullKeepNote": "本机 MCP 访问密钥、音乐库、歌单与账号状态将保持不变，其余配置将按备份内容覆盖",
+        "warningsTitle": "已自动跳过 {count} 项不兼容或敏感字段"
+      },
+      "sections": {
+        "main": "系统与核心配置",
+        "settings": "通用与歌词设置",
+        "theme": "主题与外观",
+        "status": "播放与界面偏好"
+      },
+      "warningCodes": {
+        "unknown_key": "已忽略未知字段",
+        "invalid_value": "已忽略无效值",
+        "redacted_secret": "已忽略敏感密钥（保留本机值）",
+        "excluded_section": "已忽略禁止导入的分区"
+      }
     },
     "resetSettings": {
       "label": "重置设置",
@@ -2327,6 +2508,14 @@
       "label": "模拟播放下载",
       "description": "下载时优先使用播放链接作为音频来源"
     },
+    "downloadReusePlaybackCache": {
+      "label": "优先复用播放缓存",
+      "description": "同曲同音质已存在播放缓存时直接复用，避免重复请求与占用下载次数"
+    },
+    "downloadAntiConflict": {
+      "label": "批量下载防设备冲突保护",
+      "description": "批量下载时在连续任务间加入平滑间隔，减少与在线播放冲突及平台风控风险"
+    },
     "downloadFileTemplate": {
       "label": "文件名格式",
       "description": "下载文件的命名方式",
@@ -2518,11 +2707,14 @@
     "NETWORK_ERROR": "音源连接失败，请检查网络或更换音源",
     "NETWORK_TIMEOUT": "音源响应超时，请检查网络或更换音源",
     "PLAYBACK_FAILED": "暂时无法继续播放",
+    "QUALITY_UNAVAILABLE": "当前账号或音源无法提供所选音质",
     "URL_RESOLVE_FAILED": "无法获取播放地址",
     "NO_PLUGIN_AVAILABLE": "未找到可用的音源插件",
     "NETEASE_LOGIN_EXPIRED": "登录已失效，已切换为游客模式",
     "NETEASE_VIP_REQUIRED": "该歌曲需要会员或单独购买",
     "NETEASE_TRIAL_DISABLED": "该歌曲仅提供试听，请在设置中允许试听播放",
+    "YTMUSIC_DOWNLOAD_DISABLED": "请在下载设置中启用使用播放地址下载，再重试此 YouTube Music 歌曲",
+    "YTMUSIC_STREAM_LIMIT": "YouTube Music 账号已达到同时播放上限。请暂停其他设备或应用的播放后重试，并前往 https://myaccount.google.com/device-activity 管理已登录的设备",
     "NETEASE_UNAVAILABLE": "该歌曲暂无可用音源",
     "SCAN_NO_DIRS": "未配置扫描目录",
     "SCAN_DIR_EXISTS": "该目录已存在",
@@ -2553,5 +2745,16 @@
       "discNumber": "碟号",
       "lyrics": "内嵌歌词"
     }
+  },
+  "lanWeb": {
+    "description": "在可信的同一 Wi-Fi 上配对手机，音乐在电脑播放。连接使用 HTTP",
+    "qr": "手机配对二维码",
+    "expires": "配对码有效至 {time}，重启服务可生成新码并撤销现有会话",
+    "interface": "监听网卡",
+    "noInterface": "未找到私有 IPv4 网卡",
+    "port": "端口",
+    "startError": "无法启动局域网服务，请检查网卡和端口",
+    "start": "开启局域网网页",
+    "stop": "关闭局域网网页"
   }
 }

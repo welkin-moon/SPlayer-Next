@@ -59,13 +59,18 @@ const mockWindowApi = {
   dynamicIsland: {
     onConfigChange: vi.fn(() => () => {}),
   },
+  desktopWidget: {
+    onConfigChange: vi.fn(() => () => {}),
+  },
   window: {
     onDesktopLyricVisibilityChange: vi.fn(() => () => {}),
     onDynamicIslandVisibilityChange: vi.fn(() => () => {}),
     onTaskbarLyricVisibilityChange: vi.fn(() => () => {}),
+    onDesktopWidgetVisibilityChange: vi.fn(() => () => {}),
     isDesktopLyricOpen: vi.fn().mockResolvedValue(false),
     isDynamicIslandOpen: vi.fn().mockResolvedValue(false),
     isTaskbarLyricOpen: vi.fn().mockResolvedValue(false),
+    isDesktopWidgetOpen: vi.fn().mockResolvedValue(false),
   },
   nowPlaying: {
     update: vi.fn(),

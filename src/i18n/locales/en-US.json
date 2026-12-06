@@ -402,6 +402,8 @@
   },
   "search": {
     "title": "Search",
+    "aggregate": "All",
+    "allSources": "All",
     "plugins": "Plugins",
     "pluginSource": "Select source",
     "titleSuffix": "search results",
@@ -409,6 +411,9 @@
     "noResults": "No matching results",
     "noResultsHint": "Try another keyword or switch the source",
     "errorTitle": "Search failed",
+    "allSourcesFailed": "All sources failed to load, please try again later",
+    "loadMore": "Load more",
+    "retryFailedSources": "Retry {sources}",
     "tabs": {
       "songs": "Songs",
       "albums": "Albums",
@@ -582,6 +587,7 @@
     "context": {
       "play": "Play",
       "playNext": "Play Next",
+      "playQuality": "Play at quality",
       "showInExplorer": "Open Location",
       "copyFile": "Copy Song File",
       "copyPath": "Copy File Path",
@@ -589,6 +595,7 @@
       "download": "Download Song",
       "deleteFile": "Delete File",
       "searchSame": "Search by Name",
+      "sourceAggregate": "Other Sources",
       "more": "More",
       "copyTitle": "Copy Title",
       "copyId": "Copy Song ID",
@@ -613,12 +620,53 @@
       "addedToNext": "Added to play next"
     }
   },
+  "sourceAggregate": {
+    "title": "All Sources",
+    "queryPlaceholder": "Enter keyword to search sources",
+    "refresh": "Search",
+    "searching": "Searching across sources",
+    "searchFailed": "Failed to search sources",
+    "empty": "No matching sources found",
+    "current": "Current",
+    "playAction": "Play",
+    "switchAction": "Switch",
+    "switchedToast": "Switched to {source}",
+    "playingToast": "Playing from {source}",
+    "switchFailed": "Failed to load source, original track kept",
+    "sourceUnavailable": "This source is no longer available",
+    "match": {
+      "exact": "Exact",
+      "high": "High",
+      "medium": "Similar"
+    }
+  },
   "quality": {
+    "actualPlayback": "Current playback",
+    "badge": {
+      "playing": "Playing",
+      "downloaded": "Downloaded",
+      "cached": "Cached"
+    },
+    "container": "Container",
+    "catalogHighest": "Highest known tier: {quality}",
+    "selectionPreference": "HQ, SQ and LQ are stream preferences. Codec and bitrate depend on the loaded stream.",
     "outputInfo": "Output Information",
     "outputSection": "Output Information",
+    "masterAvailable": "Master available",
+    "masterAvailableHint": "NetEase confirmed a full master stream for this account; see Output Information for the actual playback format",
+    "sourceSection": "Current Audio Source",
+    "sourceResolution": "Actual Format",
+    "sourceProvider": "Source",
+    "sourceBitRate": "Source Bit Rate",
+    "sourceLocal": "Local File",
+    "sourceStreaming": "Streaming Server",
+    "sourcePlugin": "Plugin Source",
     "outputMode": "Output Mode",
     "dspSection": "Audio Processing",
     "details": "Audio Details",
+    "tier": "Quality Tier",
+    "fileSize": "File Size",
+    "clickForMore": "Click for full output details",
     "codec": "Codec",
     "sampleRate": "Sample Rate",
     "bitDepth": "Bit Depth",
@@ -828,6 +876,7 @@
       "desktopLyric": "Desktop Lyric",
       "dynamicIsland": "Dynamic Island Lyric",
       "taskbarLyric": "Taskbar Lyric",
+      "desktopWidget": "Desktop Widget",
       "theme": "Theme",
       "appearanceStyle": "Appearance Style",
       "layout": "Layout",
@@ -842,6 +891,7 @@
       "musicSpectrum": "Music Spectrum",
       "discord": "Discord RPC",
       "lastfm": "Last.fm",
+      "lanWeb": "LAN Web Player",
       "externalApi": "External API",
       "mcp": "MCP",
       "aiModel": "AI Models",
@@ -1000,7 +1050,11 @@
       "sq": "Higher (SQ)",
       "hq": "Extreme (HQ)",
       "lossless": "Lossless",
-      "hi-res": "Hi-Res"
+      "hi-res": "Hi-Res",
+      "jyeffect": "HD Surround (Spatial)",
+      "sky": "Immersive Surround (Sky)",
+      "vivid": "Vivid",
+      "jymaster": "Master"
     },
     "allowTrialPlay": {
       "label": "Allow Trial Playback",
@@ -1072,6 +1126,7 @@
       "qqmusic": "Prefer QM",
       "kugou": "Prefer KG",
       "netease": "Prefer NCM",
+      "ytmusic": "Prefer YTM",
       "self": "Follow Self"
     },
     "lyricSourceOrder": {
@@ -1189,6 +1244,7 @@
         "toggleDesktopLyric": "Toggle desktop lyric",
         "toggleDynamicIsland": "Toggle Dynamic Island",
         "toggleTaskbarLyric": "Toggle taskbar lyric",
+        "toggleDesktopWidget": "Toggle desktop widget",
         "openPlayer": "Open player view",
         "closePlayer": "Close player view",
         "togglePlaylist": "Show / hide playlist",
@@ -1637,6 +1693,51 @@
       "label": "Word by Word",
       "description": "Render highlight progress per word"
     },
+    "desktopWidgetEnabled": {
+      "label": "Enable Desktop Widget",
+      "description": "Show a floating mini player and lyric card on the desktop"
+    },
+    "desktopWidgetPreset": {
+      "label": "Widget Size",
+      "description": "Switch the desktop widget layout and size preset",
+      "compact": "Compact",
+      "medium": "Medium",
+      "large": "Large"
+    },
+    "desktopWidgetTheme": {
+      "label": "Theme",
+      "description": "Choose the frosted-glass surface appearance",
+      "dark": "Dark Glass",
+      "light": "Light Glass",
+      "cover": "Cover Tint"
+    },
+    "desktopWidgetPinMode": {
+      "label": "Window Layer",
+      "description": "Keep the widget always on top, normal, or pinned to the Windows desktop layer (survives Win+D)",
+      "alwaysOnTop": "Always on Top",
+      "normal": "Normal",
+      "desktop": "Pin to Desktop"
+    },
+    "desktopWidgetOpacity": {
+      "label": "Card Opacity",
+      "description": "Adjust the background surface opacity of the widget"
+    },
+    "desktopWidgetLocked": {
+      "label": "Lock Position",
+      "description": "Prevent dragging the desktop widget"
+    },
+    "desktopWidgetMagneticSnap": {
+      "label": "Magnetic Edge Snap",
+      "description": "Snap the widget to display work-area edges when dragged near them"
+    },
+    "desktopWidgetShowLyric": {
+      "label": "Show Synced Lyrics",
+      "description": "Display live lyrics in medium and large card presets"
+    },
+    "desktopWidgetShowTranslation": {
+      "label": "Show Translation",
+      "description": "Display lyric translations when available"
+    },
     "playerBgType": {
       "label": "Background Style",
       "description": "Background type of the full-screen player",
@@ -1736,12 +1837,15 @@
       "label": "Appearance Style",
       "description": "How the application background is rendered",
       "solid": "Solid color",
-      "image": "Custom image"
+      "image": "Custom background"
     },
     "backgroundImage": {
-      "label": "Background Image",
-      "description": "Pick a local image as the app background",
-      "select": "Choose image",
+      "label": "Background File",
+      "description": "Choose a local image, self-contained HTML, MP4, or MOV. HTML uses inline styles and embedded assets.",
+      "select": "Choose background",
+      "importFailed": "Could not import this background. Check the file type and size.",
+      "fileFailed": "Could not open this background. Choose the file again.",
+      "videoFailed": "This video could not play. Try an MP4 encoded with H.264.",
       "replace": "Replace",
       "clear": "Clear"
     },
@@ -1755,7 +1859,7 @@
     },
     "backgroundScale": {
       "label": "Scale",
-      "description": "Background image scale factor"
+      "description": "Scale of an image or video background"
     },
     "layoutMode": {
       "label": "Layout Mode",
@@ -1907,6 +2011,9 @@
     "kgAccount": {
       "label": "Kugou Music Account"
     },
+    "ytmAccount": {
+      "label": "YouTube Music Account"
+    },
     "platformLogin": {
       "title": "Log in to {name} Account",
       "desc": "Log in to retrieve playback streams directly from the platform",
@@ -1921,12 +2028,16 @@
       "logoutConfirm": "Are you sure you want to log out of current {name} account ({user})?",
       "cookieTitle": "Set {name} Cookie",
       "cookiePlaceholder": "Please enter Cookie",
+      "ytmusicCookieHint": "Sign in to music.youtube.com in your browser and paste Cookie-Editor's Export -> Header String / JSON, Netscape cookies.txt, or the full Cookie request header (pasting a single SAPISID value alone cannot sign in)",
       "toast": {
         "loginSuccess": "{name} login successful: {user}",
         "loginFailed": "{name} login failed, please try again",
         "logoutDone": "Logged out from {name}",
         "cookieSuccess": "{name} Cookie set successfully",
-        "cookieInvalid": "Invalid Cookie, please check and retry"
+        "cookieInvalid": "Invalid Cookie, please check and retry",
+        "missingSapisid": "Missing SAPISID — please paste the full Cookie header or Cookie-Editor JSON export",
+        "incompleteCookie": "Incomplete Cookie (missing session fields such as SID) — export all cookies instead of SAPISID alone",
+        "networkError": "Network or proxy error while verifying login status"
       }
     },
     "rememberWindowState": {
@@ -1982,6 +2093,30 @@
       "description": "Test whether the proxy configuration can connect successfully",
       "success": "Proxy is available",
       "failed": "Proxy test failed. Check the configuration"
+    },
+    "ytmusicProxyMode": {
+      "label": "YouTube Music Dedicated Proxy",
+      "description": "Configure an independent proxy for YouTube Music API, playback, and downloads without affecting NetEase / QQ / Kugou",
+      "follow": "Follow global proxy",
+      "direct": "Direct (bypass proxy)",
+      "http": "Custom HTTP proxy",
+      "https": "Custom HTTPS proxy",
+      "socks5": "Custom SOCKS5 proxy"
+    },
+    "ytmusicProxyHost": {
+      "label": "YTM proxy server",
+      "description": "Enter the dedicated proxy host for YouTube Music, for example 127.0.0.1",
+      "placeholder": "127.0.0.1"
+    },
+    "ytmusicProxyPort": {
+      "label": "YTM proxy port",
+      "description": "Enter the dedicated proxy port for YouTube Music, for example 7890"
+    },
+    "ytmusicProxyTest": {
+      "label": "Test YTM proxy",
+      "description": "Test connectivity to YouTube Music with the dedicated proxy settings",
+      "success": "YouTube Music proxy is available",
+      "failed": "YouTube Music proxy test failed. Check the configuration"
     },
     "neteaseRealIp": {
       "label": "Use Real IP",
@@ -2119,7 +2254,25 @@
       "description": "Export current settings to a backup file",
       "button": "Backup",
       "exported": "Backup saved",
-      "failed": "Backup failed"
+      "failed": "Backup failed",
+      "dialogTitle": "Export Configuration Backup",
+      "dialogDesc": "Choose what to include in this backup for migration or local recovery",
+      "confirmExport": "Choose Save Location",
+      "securityNote": "MCP access key, encrypted credentials, account sessions, and search history are never exported",
+      "options": {
+        "portable": {
+          "label": "Portable mode (Recommended)",
+          "description": "Excludes local scan directories, download/cache paths, audio output device, and window positions for cross-device migration"
+        },
+        "theme": {
+          "label": "Include theme and appearance",
+          "description": "Includes color mode, accent source, custom color, and global tint preferences"
+        },
+        "uiPrefs": {
+          "label": "Include playback and UI preferences",
+          "description": "Includes repeat mode, shuffle mode, default search platform, and song list sort preferences"
+        }
+      }
     },
     "restore": {
       "label": "Restore Settings",
@@ -2127,8 +2280,36 @@
       "button": "Restore",
       "confirmTitle": "Restore settings and relaunch?",
       "confirmDesc": "Your current settings will be overwritten by the backup file, and the app will relaunch immediately to apply them. Local library, playlists and playback history are not affected.",
-      "invalid": "Invalid backup file",
-      "failed": "Restore failed"
+      "confirmApply": "Restore and Relaunch",
+      "invalid": "Invalid or unsupported backup file",
+      "failed": "Restore failed",
+      "preview": {
+        "subtitle": "Review the backup summary below. Matching settings will be overwritten and the app will relaunch immediately",
+        "fileName": "Backup file",
+        "mode": "Backup mode",
+        "modePortable": "Portable",
+        "modeFull": "Full (same machine)",
+        "schemaVersion": "Schema version",
+        "appVersion": "Exported app version",
+        "exportedAt": "Exported at",
+        "unknownTime": "Unknown",
+        "sectionsTitle": "Sections to restore",
+        "portableKeepNote": "Your local MCP access key, local paths, audio output device, window positions, library, playlists, and account sessions will be preserved",
+        "fullKeepNote": "Your local MCP access key, library, playlists, and account sessions will be preserved while all other settings are overwritten",
+        "warningsTitle": "{count} incompatible or sensitive fields will be skipped"
+      },
+      "sections": {
+        "main": "Core & System Settings",
+        "settings": "General & Lyric Settings",
+        "theme": "Theme & Appearance",
+        "status": "Playback & UI Preferences"
+      },
+      "warningCodes": {
+        "unknown_key": "Ignored unknown field",
+        "invalid_value": "Ignored invalid value",
+        "redacted_secret": "Ignored secret field (local value kept)",
+        "excluded_section": "Ignored disallowed section"
+      }
     },
     "resetSettings": {
       "label": "Reset Settings",
@@ -2327,6 +2508,14 @@
       "label": "Simulate Playback for Download",
       "description": "Use the playback link as the audio source when downloading"
     },
+    "downloadReusePlaybackCache": {
+      "label": "Reuse Playback Cache",
+      "description": "Copy matching cached playback audio directly to avoid redundant requests and quota usage"
+    },
+    "downloadAntiConflict": {
+      "label": "Batch Download Anti-Conflict Protection",
+      "description": "Add gentle spacing between batch downloads to avoid playback conflicts and rate limits"
+    },
     "downloadFileTemplate": {
       "label": "Filename Format",
       "description": "How downloaded files are named",
@@ -2518,11 +2707,14 @@
     "NETWORK_ERROR": "Failed to reach audio source, check network or try another",
     "NETWORK_TIMEOUT": "Audio source timed out, check network or try another",
     "PLAYBACK_FAILED": "Playback couldn't continue",
+    "QUALITY_UNAVAILABLE": "The selected quality is unavailable for this account or source",
     "URL_RESOLVE_FAILED": "Failed to get playback URL",
     "NO_PLUGIN_AVAILABLE": "No music source plugin available",
     "NETEASE_LOGIN_EXPIRED": "Login expired; switched to guest mode",
     "NETEASE_VIP_REQUIRED": "This track requires a membership or separate purchase",
     "NETEASE_TRIAL_DISABLED": "Only a trial is available; enable trial playback in settings",
+    "YTMUSIC_DOWNLOAD_DISABLED": "Enable playback URL downloads in Download settings, then retry this YouTube Music track.",
+    "YTMUSIC_STREAM_LIMIT": "Your YouTube Music account has reached its streaming limit. Pause playback on the other device or app, then retry. Manage signed-in devices at https://myaccount.google.com/device-activity",
     "NETEASE_UNAVAILABLE": "No source is currently available for this track",
     "SCAN_NO_DIRS": "No scan directories configured",
     "SCAN_DIR_EXISTS": "Directory already exists",
@@ -2553,5 +2745,16 @@
       "discNumber": "Disc No.",
       "lyrics": "Embedded Lyrics"
     }
+  },
+  "lanWeb": {
+    "description": "Pair your phone on the same trusted Wi-Fi to play music on this computer over HTTP control",
+    "qr": "QR code for phone pairing",
+    "expires": "Pairing code expires at {time}. Restart the service to issue a new code and revoke sessions",
+    "interface": "Network interface",
+    "noInterface": "No private IPv4 interface found",
+    "port": "Port",
+    "startError": "Could not start the LAN service. Check the network interface and port",
+    "start": "Start LAN web player",
+    "stop": "Stop LAN web player"
   }
 }

@@ -61,15 +61,6 @@ interface MobileSong {
   };
 }
 
-interface MobileResp {
-  status?: number;
-  error_code?: number;
-  data?: {
-    total?: number;
-    info?: MobileSong[];
-  };
-}
-
 interface LegacySong {
   Audioid: number;
   MixSongID?: number;
@@ -92,15 +83,6 @@ interface LegacySong {
   PkgPrice?: number;
   Price?: number;
   Grp?: LegacySong[];
-}
-
-interface LegacyResp {
-  status?: number;
-  error_code?: number;
-  data?: {
-    total?: number;
-    lists?: LegacySong[];
-  };
 }
 
 interface RawKGAlbum {
@@ -142,6 +124,32 @@ interface SearchResponseData<T> {
   lists?: T[];
   info?: T[];
 }
+
+interface KGSearchResponse<T> {
+  status?: number;
+  error_code?: number;
+  data?: SearchResponseData<T>;
+}
+
+/**
+ * 校验酷狗搜索响应并区分有效空页和业务失败
+ * @param body - 酷狗搜索业务响应
+ * @param endpoint - 用于标明失败的搜索入口
+ * @returns 服务端分页数据
+ */
+const readSearchData = <T>(body: KGSearchResponse<T>, endpoint: string): SearchResponseData<T> => {
+  const { status, error_code: code, data } = body ?? {};
+  if (
+    (status != null && status !== 1 && status !== 200) ||
+    (code != null && code !== 0 && code !== 200)
+  ) {
+    throw new Error(`KG search (${endpoint}): status=${status}, code=${code}`);
+  }
+  if (!data || (!Array.isArray(data.lists) && !Array.isArray(data.info) && data.total !== 0)) {
+    throw new Error(`KG search (${endpoint}): missing result data`);
+  }
+  return data;
+};
 
 const formatMobileArtist = (name: string | undefined): string => {
   if (!name) return "";
@@ -271,13 +279,21 @@ const normalizeFromLegacy = (raw: LegacySong): KGSong => {
   };
 };
 
+/**
+ * 从移动端搜索接口获取单曲并展开同组版本
+ * @param keywords - 关键词
+ * @param page - 页码
+ * @param limit - 服务端按组计算的单页条数
+ * @returns 展开后的单曲及分组总数
+ */
 const searchSongsMobile = async (keywords: string, page: number, limit: number) => {
   const url =
     `${KG_MOBILECDN_URL}?keyword=${encodeURIComponent(keywords)}` +
     `&page=${page}&pagesize=${limit}&format=json&showtype=1`;
 
-  const body = await kgRequest<MobileResp>(url);
-  const raw = body.data?.info ?? [];
+  const body = await kgRequest<KGSearchResponse<MobileSong>>(url);
+  const data = readSearchData(body, "mobile");
+  const raw = data.info ?? [];
 
   const songs: KGSong[] = [];
   const seen = new Set<string>();
@@ -294,19 +310,27 @@ const searchSongsMobile = async (keywords: string, page: number, limit: number) 
 
   return {
     code: 200,
-    total: body.data?.total ?? songs.length,
+    total: data.total ?? (page - 1) * limit + raw.length,
     songs,
   };
 };
 
+/**
+ * 从旧版搜索接口获取单曲并展开同组版本
+ * @param keywords - 关键词
+ * @param page - 页码
+ * @param limit - 服务端按组计算的单页条数
+ * @returns 展开后的单曲及分组总数
+ */
 const searchSongsLegacy = async (keywords: string, page: number, limit: number) => {
   const url =
     `${KG_SEARCH_URL}?keyword=${encodeURIComponent(keywords)}` +
     `&page=${page}&pagesize=${limit}` +
     `&userid=0&clientver=&platform=WebFilter&filter=2&iscorrection=1&privilege_filter=0&area_code=1`;
 
-  const body = await kgRequest<LegacyResp>(url);
-  const raw = body.data?.lists ?? [];
+  const body = await kgRequest<KGSearchResponse<LegacySong>>(url);
+  const data = readSearchData(body, "legacy");
+  const raw = data.lists ?? [];
   const songs: KGSong[] = [];
   const seen = new Set<string>();
   const push = (item: LegacySong) => {
@@ -322,39 +346,61 @@ const searchSongsLegacy = async (keywords: string, page: number, limit: number) 
 
   return {
     code: 200,
-    total: body.data?.total ?? songs.length,
+    total: data.total ?? (page - 1) * limit + raw.length,
     songs,
   };
 };
 
+/**
+ * 移动端搜索失败或为空时尝试旧版入口
+ * @param keywords - 关键词
+ * @param page - 页码
+ * @param limit - 单页分组数
+ * @returns 首个有效的搜索响应
+ */
 const searchSongs = async (keywords: string, page: number, limit: number) => {
+  let mobile: Awaited<ReturnType<typeof searchSongsMobile>> | undefined;
+  let mobileError: unknown;
   try {
-    const result = await searchSongsMobile(keywords, page, limit);
-    if (result.songs.length > 0) return result;
-  } catch {}
-  return searchSongsLegacy(keywords, page, limit);
+    mobile = await searchSongsMobile(keywords, page, limit);
+    if (mobile.songs.length > 0) return mobile;
+  } catch (error) {
+    mobileError = error;
+  }
+
+  try {
+    return await searchSongsLegacy(keywords, page, limit);
+  } catch (legacyError) {
+    if (mobile) return mobile;
+    throw new Error(`KG search: mobile [${String(mobileError)}], legacy [${String(legacyError)}]`);
+  }
 };
 
+/**
+ * 搜索酷狗专辑
+ * @param keywords - 关键词
+ * @param page - 页码
+ * @param limit - 单页条数
+ * @returns 搜索结果
+ */
 const searchAlbums = async (keywords: string, page: number, limit: number) => {
-  const res = await kgGatewayRequest<{ data?: SearchResponseData<RawKGAlbum> }>(
-    "/v1/search/album",
-    {
-      params: {
-        keyword: keywords,
-        page,
-        pagesize: limit,
-        platform: "AndroidFilter",
-        iscorrection: 1,
-        albumhide: 0,
-        nocollect: 0,
-      },
-      headers: {
-        "x-router": "complexsearch.kugou.com",
-      },
+  const res = await kgGatewayRequest<KGSearchResponse<RawKGAlbum>>("/v1/search/album", {
+    params: {
+      keyword: keywords,
+      page,
+      pagesize: limit,
+      platform: "AndroidFilter",
+      iscorrection: 1,
+      albumhide: 0,
+      nocollect: 0,
     },
-  );
+    headers: {
+      "x-router": "complexsearch.kugou.com",
+    },
+  });
 
-  const rawList = res.data?.lists ?? res.data?.info ?? [];
+  const data = readSearchData(res, "albums");
+  const rawList = data.lists ?? data.info ?? [];
   const albums: KGAlbumItem[] = rawList.map((raw) => {
     const singerStr =
       raw.singer ||
@@ -379,29 +425,34 @@ const searchAlbums = async (keywords: string, page: number, limit: number) => {
 
   return {
     code: 200,
-    total: res.data?.total ?? albums.length,
+    total: data.total ?? (page - 1) * limit + rawList.length,
     albums,
   };
 };
 
+/**
+ * 搜索酷狗歌手
+ * @param keywords - 关键词
+ * @param page - 页码
+ * @param limit - 单页条数
+ * @returns 搜索结果
+ */
 const searchArtists = async (keywords: string, page: number, limit: number) => {
-  const res = await kgGatewayRequest<{ data?: SearchResponseData<RawKGAuthor> }>(
-    "/v1/search/author",
-    {
-      params: {
-        keyword: keywords,
-        page,
-        pagesize: limit,
-        platform: "AndroidFilter",
-        iscorrection: 1,
-      },
-      headers: {
-        "x-router": "complexsearch.kugou.com",
-      },
+  const res = await kgGatewayRequest<KGSearchResponse<RawKGAuthor>>("/v1/search/author", {
+    params: {
+      keyword: keywords,
+      page,
+      pagesize: limit,
+      platform: "AndroidFilter",
+      iscorrection: 1,
     },
-  );
+    headers: {
+      "x-router": "complexsearch.kugou.com",
+    },
+  });
 
-  const rawList = res.data?.lists ?? res.data?.info ?? [];
+  const data = readSearchData(res, "artists");
+  const rawList = data.lists ?? data.info ?? [];
   const artists: KGArtistItem[] = rawList.map((raw) => ({
     id: String(raw.AuthorId ?? ""),
     name: decodeName(raw.AuthorName),
@@ -413,7 +464,7 @@ const searchArtists = async (keywords: string, page: number, limit: number) => {
 
   return {
     code: 200,
-    total: res.data?.total ?? artists.length,
+    total: data.total ?? (page - 1) * limit + rawList.length,
     artists,
   };
 };
@@ -426,23 +477,21 @@ const searchArtists = async (keywords: string, page: number, limit: number) => {
  * @returns 歌单搜索结果
  */
 const searchPlaylists = async (keywords: string, page: number, limit: number) => {
-  const res = await kgGatewayRequest<{ data?: SearchResponseData<RawKGSpecial> }>(
-    "/v1/search/special",
-    {
-      params: {
-        keyword: keywords,
-        page,
-        pagesize: limit,
-        platform: "AndroidFilter",
-        iscorrection: 1,
-      },
-      headers: {
-        "x-router": "complexsearch.kugou.com",
-      },
+  const res = await kgGatewayRequest<KGSearchResponse<RawKGSpecial>>("/v1/search/special", {
+    params: {
+      keyword: keywords,
+      page,
+      pagesize: limit,
+      platform: "AndroidFilter",
+      iscorrection: 1,
     },
-  );
+    headers: {
+      "x-router": "complexsearch.kugou.com",
+    },
+  });
 
-  const rawList = res.data?.lists ?? res.data?.info ?? [];
+  const data = readSearchData(res, "playlists");
+  const rawList = data.lists ?? data.info ?? [];
   const playlists: KGPlaylistItem[] = rawList.map((raw) => ({
     id: String(raw.gid || raw.specialid || ""),
     name: decodeName(raw.specialname),
@@ -454,7 +503,7 @@ const searchPlaylists = async (keywords: string, page: number, limit: number) =>
 
   return {
     code: 200,
-    total: res.data?.total ?? playlists.length,
+    total: data.total ?? (page - 1) * limit + rawList.length,
     playlists,
   };
 };

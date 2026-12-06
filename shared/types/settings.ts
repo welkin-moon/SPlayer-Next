@@ -1,6 +1,12 @@
-import type { PluginsConfig, PluginQuality } from "./plugin";
+import type { OnlineQualityLevel, PluginsConfig } from "./plugin";
 import type { HotkeyConfig } from "./hotkey";
 import type { DownloadLyricFormat, DownloadFolderScheme } from "./download";
+import type {
+  ConfigExportRequest,
+  ConfigExportResult,
+  ConfigImportResult,
+  ConfigReplaceOptions,
+} from "../config/backup";
 
 /** 支持的语言代码 */
 export type LocaleCode = "zh-CN" | "en-US";
@@ -223,6 +229,35 @@ export interface TaskbarLyricSettings {
   fontFamily: string;
 }
 
+/** 桌面小组件尺寸预设 */
+export type DesktopWidgetPreset = "compact" | "medium" | "large";
+
+/** 桌面小组件外观主题 */
+export type DesktopWidgetTheme = "dark" | "light" | "cover";
+
+/** 桌面小组件层级模式 */
+export type DesktopWidgetPinMode = "alwaysOnTop" | "normal" | "desktop";
+
+/** 桌面小组件配置 */
+export interface DesktopWidgetSettings {
+  /** 尺寸预设：compact 紧凑条 / medium 标准卡片 / large 大卡片 */
+  preset: DesktopWidgetPreset;
+  /** 外观主题：dark 深色毛玻璃 / light 浅色毛玻璃 / cover 封面色调 */
+  theme: DesktopWidgetTheme;
+  /** 窗口层级模式：alwaysOnTop 置顶 / normal 常规 / desktop 贴靠桌面层 */
+  pinMode: DesktopWidgetPinMode;
+  /** 卡片不透明度（0.4 ~ 1.0） */
+  opacity: number;
+  /** 锁定位置，禁止拖拽移动 */
+  locked: boolean;
+  /** 靠近屏幕工作区边缘时自动磁吸对齐 */
+  magneticSnap: boolean;
+  /** 在标准与大卡片中显示同步歌词 */
+  showLyric: boolean;
+  /** 显示歌词翻译 */
+  showTranslation: boolean;
+}
+
 /** 音乐库配置 */
 export interface LibrarySettings {
   /** 扫描目录列表 */
@@ -264,6 +299,19 @@ export type NetworkProxyProtocol = "off" | "http" | "https" | "socks5";
 export interface NetworkProxySettings {
   /** 代理协议；off 时不改变原始请求路径 */
   protocol: NetworkProxyProtocol;
+  /** 代理服务器地址 */
+  host: string;
+  /** 代理服务器端口 */
+  port: number;
+}
+
+/** YouTube Music 独立代理模式 */
+export type YTMusicProxyMode = "follow" | "direct" | "http" | "https" | "socks5";
+
+/** YouTube Music 独立代理配置 */
+export interface YTMusicProxySettings {
+  /** 代理模式：follow 跟随全局代理，direct 直连，或指定独立代理协议 */
+  mode: YTMusicProxyMode;
   /** 代理服务器地址 */
   host: string;
   /** 代理服务器端口 */
@@ -359,9 +407,13 @@ export interface DownloadSettings {
   /** 下载目录；null 使用系统下载目录下的应用子目录 */
   dir: string | null;
   /** 下载音质 */
-  quality: PluginQuality;
+  quality: OnlineQualityLevel;
   /** 模拟播放下载：NCM 用播放接口替代下载接口，避免占用每日下载次数 */
   usePlaybackForDownload: boolean;
+  /** 优先复用播放缓存：同曲同音质已缓存时直接复制落盘，避免重复请求与占用次数 */
+  reusePlaybackCache: boolean;
+  /** 批量下载防设备冲突保护：连续网络下载之间加入平滑间隔，降低风控与设备冲突风险 */
+  antiConflictMode: boolean;
   /** 文件名模板，支持 {artist} {title} {album}；不含子目录 */
   fileTemplate: string;
   /** 文件智能分类：按规则分子文件夹 */
@@ -416,12 +468,20 @@ export interface TaskbarLyricWindowState {
   visible: boolean;
 }
 
+/** 桌面小组件窗口几何 */
+export interface DesktopWidgetWindowState {
+  x: number | null;
+  y: number | null;
+  visible: boolean;
+}
+
 /** 窗口几何状态 */
 export interface WindowStates {
   main: MainWindowState;
   desktopLyric: DesktopLyricWindowState;
   dynamicIsland: DynamicIslandWindowState;
   taskbarLyric: TaskbarLyricWindowState;
+  desktopWidget: DesktopWidgetWindowState;
 }
 
 /** 应用更新通道候选值，同时作为运行时校验名单 */
@@ -458,6 +518,8 @@ export interface SystemConfig {
   dynamicIsland: DynamicIslandSettings;
   /** 任务栏歌词配置（仅 Windows） */
   taskbarLyric: TaskbarLyricSettings;
+  /** 桌面小组件配置 */
+  desktopWidget: DesktopWidgetSettings;
   /** 在线歌词服务配置 */
   lyric: OnlineLyricSettings;
   /** 本地歌词配置 */
@@ -498,6 +560,8 @@ export interface SystemConfig {
     kugouLoginVersion: KugouLoginVersion;
     /** 网络代理配置 */
     networkProxy: NetworkProxySettings;
+    /** YouTube Music 独立代理配置 */
+    ytmusicProxy: YTMusicProxySettings;
     /** 听歌打卡开关 */
     neteaseScrobbleEnabled: boolean;
     /** 播放日志上报协议 */
@@ -524,11 +588,11 @@ export interface ConfigApi {
   /** 重置为默认值 */
   reset: () => Promise<void>;
   /** 整盘替换主进程配置 */
-  replaceAll: (config: unknown) => Promise<void>;
+  replaceAll: (config: unknown, options?: ConfigReplaceOptions) => Promise<void>;
   /** 写入用户选择的备份文件 */
-  exportToFile: (payload: unknown) => Promise<{ ok: boolean; reason?: "canceled" | "writeFailed" }>;
-  /** 读取用户选择的备份文件 */
-  importFromFile: () => Promise<
-    { ok: true; data: unknown } | { ok: false; reason: "canceled" | "readFailed" | "parseFailed" }
-  >;
+  exportToFile: (request: ConfigExportRequest) => Promise<ConfigExportResult>;
+  /** 读取并校验用户选择的备份文件，返回清洗后的载荷与预览信息 */
+  importFromFile: () => Promise<ConfigImportResult>;
+  /** 订阅主进程配置变更通知 */
+  onChanged: (callback: (payload: { keyPath: string; value: unknown }) => void) => () => void;
 }

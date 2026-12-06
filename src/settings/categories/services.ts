@@ -2,6 +2,7 @@ import type { SettingCategory } from "@/types/settings-schema";
 import { useSettingsStore } from "@/stores/settings";
 import { toast } from "@/composables/useToast";
 import i18n from "@/i18n";
+import LanPanel from "@/components/settings/custom/LanPanel.vue";
 import ExternalApiStatusCard from "@/components/settings/custom/ExternalApiStatusCard.vue";
 import LastfmPanel from "@/components/settings/custom/LastfmPanel.vue";
 import IconLucideGlobe from "~icons/lucide/globe";
@@ -57,6 +58,54 @@ const servicesCategory: SettingCategory = {
                   else toast.error(t("settings.networkProxyTest.failed"));
                 } catch {
                   toast.error(t("settings.networkProxyTest.failed"));
+                }
+              },
+            },
+          ],
+        },
+        {
+          key: "ytmusicProxyMode",
+          type: "select",
+          binding: { store: "settings", path: "system.system.ytmusicProxy.mode" },
+          options: [
+            { value: "follow", labelKey: "settings.ytmusicProxyMode.follow" },
+            { value: "direct", labelKey: "settings.ytmusicProxyMode.direct" },
+            { value: "http", labelKey: "settings.ytmusicProxyMode.http" },
+            { value: "https", labelKey: "settings.ytmusicProxyMode.https" },
+            { value: "socks5", labelKey: "settings.ytmusicProxyMode.socks5" },
+          ],
+          defaultValue: "follow",
+          childrenCondition: () => {
+            const mode = useSettingsStore().system.system.ytmusicProxy.mode;
+            return mode === "http" || mode === "https" || mode === "socks5";
+          },
+          children: [
+            {
+              key: "ytmusicProxyHost",
+              type: "text",
+              binding: { store: "settings", path: "system.system.ytmusicProxy.host" },
+              defaultValue: "127.0.0.1",
+              placeholderKey: "settings.ytmusicProxyHost.placeholder",
+            },
+            {
+              key: "ytmusicProxyPort",
+              type: "number",
+              binding: { store: "settings", path: "system.system.ytmusicProxy.port" },
+              min: 1,
+              max: 65535,
+              defaultValue: 7890,
+            },
+            {
+              key: "ytmusicProxyTest",
+              type: "button",
+              action: async () => {
+                const { t } = i18n.global;
+                try {
+                  const ok = await window.api.system.testYTMusicProxy();
+                  if (ok) toast.success(t("settings.ytmusicProxyTest.success"));
+                  else toast.error(t("settings.ytmusicProxyTest.failed"));
+                } catch {
+                  toast.error(t("settings.ytmusicProxyTest.failed"));
                 }
               },
             },
@@ -146,6 +195,18 @@ const servicesCategory: SettingCategory = {
               defaultValue: true,
             },
           ],
+        },
+      ],
+    },
+    {
+      id: "lanWeb",
+      items: [
+        {
+          key: "lanWebPanel",
+          type: "custom",
+          component: LanPanel,
+          fullWidth: true,
+          searchable: false,
         },
       ],
     },

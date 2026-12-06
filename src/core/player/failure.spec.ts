@@ -324,6 +324,117 @@ describe("单曲失败自动跳曲", () => {
     expect(mocks.status.state).toBe("playing");
   });
 
+  it("YouTube Music 解析失败保留当前曲目并提示错误", async () => {
+    mocks.queue.value = [
+      mocks.tracks[0]!,
+      { ...mocks.tracks[1]!, source: "ytmusic" },
+      mocks.tracks[2]!,
+    ];
+    mocks.resolve.mockImplementationOnce(
+      async (_track: Track, options: { onError?: (error: string) => void }) => {
+        options.onError?.(ErrorCode.URL_RESOLVE_FAILED);
+        return null;
+      },
+    );
+    const { nextTrack } = await import("./index");
+    await nextTrack();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(mocks.media.track?.id).toBe("second");
+    expect(mocks.load).not.toHaveBeenCalled();
+    expect(mocks.toast).toHaveBeenCalledWith("errors.URL_RESOLVE_FAILED");
+  });
+
+  it("YouTube Music 解码失败也不自动跳过下一首", async () => {
+    mocks.queue.value = [
+      mocks.tracks[0]!,
+      { ...mocks.tracks[1]!, source: "ytmusic" },
+      mocks.tracks[2]!,
+    ];
+    mocks.load.mockResolvedValueOnce({ success: false, error: ErrorCode.FILE_DECODE_ERROR });
+    const { nextTrack } = await import("./index");
+    await nextTrack();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(mocks.media.track?.id).toBe("second");
+    expect(mocks.load).toHaveBeenCalledOnce();
+    expect(mocks.toast).toHaveBeenCalledWith("errors.FILE_DECODE_ERROR");
+  });
+
+  it("网易云高音质地址能取到但原生解码失败时在同一首歌降低档位", async () => {
+    mocks.queue.value = [
+      mocks.tracks[0]!,
+      { ...mocks.tracks[1]!, source: "netease" },
+      mocks.tracks[2]!,
+    ];
+    mocks.resolve.mockImplementation(
+      async (track: Track, options: { qualityOverride?: string }) => {
+        if (track.source !== "netease") return null;
+        const level = options.qualityOverride ?? "hq";
+        return {
+          source: "https://music.example/" + level + "/audio",
+          provider: "official",
+          fromCache: false,
+          resolvedMeta: { qualityLevel: level },
+        };
+      },
+    );
+    mocks.load.mockResolvedValueOnce({ success: false, error: ErrorCode.FILE_DECODE_ERROR });
+    const { nextTrack } = await import("./index");
+    await nextTrack();
+    expect(mocks.resolve).toHaveBeenCalledTimes(2);
+    expect(mocks.resolve.mock.calls[1][1]).toMatchObject({
+      qualityOverride: "sq",
+      skipDownloaded: true,
+      skipCache: true,
+    });
+    expect(mocks.load).toHaveBeenCalledTimes(2);
+    expect(mocks.media.track?.id).toBe("second");
+    expect(mocks.status.state).toBe("playing");
+    expect(mocks.toast).not.toHaveBeenCalled();
+  });
+
+  it("网易云全部档位都无法播放时保留用户选择的歌曲，不自动跳第三首", async () => {
+    mocks.queue.value = [
+      mocks.tracks[0]!,
+      { ...mocks.tracks[1]!, source: "netease" },
+      mocks.tracks[2]!,
+    ];
+    mocks.resolve.mockImplementation(
+      async (
+        track: Track,
+        options: {
+          qualityOverride?: string;
+          skipOfficialOnline?: boolean;
+          onError?: (error: string) => void;
+        },
+      ) => {
+        if (track.source !== "netease" || options.skipOfficialOnline) {
+          options.onError?.(ErrorCode.NO_PLUGIN_AVAILABLE);
+          return null;
+        }
+        const level = options.qualityOverride ?? "hq";
+        return {
+          source: "https://music.example/" + level + "/audio",
+          provider: "official",
+          fromCache: false,
+          resolvedMeta: { qualityLevel: level },
+        };
+      },
+    );
+    mocks.load.mockResolvedValue({ success: false, error: ErrorCode.FILE_DECODE_ERROR });
+    const { nextTrack } = await import("./index");
+    await nextTrack();
+    await vi.advanceTimersByTimeAsync(1100);
+    expect(mocks.media.track?.id).toBe("second");
+    expect(mocks.load).toHaveBeenCalledTimes(3);
+    expect(mocks.resolve.mock.calls.map(([, options]) => options.qualityOverride ?? "hq")).toEqual([
+      "hq",
+      "sq",
+      "lq",
+      "lq",
+    ]);
+    expect(mocks.toast).toHaveBeenCalledWith("errors.FILE_DECODE_ERROR");
+  });
+
   it("手动停止会取消待执行的自动跳曲", async () => {
     mocks.load.mockResolvedValueOnce({ success: false, error: ErrorCode.FILE_DECODE_ERROR });
     const { nextTrack, stop } = await import("./index");

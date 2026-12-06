@@ -1,6 +1,7 @@
 import { callNetease } from "@main/apis/netease";
 import { callQQMusic } from "@main/apis/qqmusic";
 import { callKugou } from "@main/apis/kugou";
+import { callYTMusic } from "@main/apis/ytmusic";
 import { NeteaseRequestError } from "@main/apis/netease/core/response";
 import { coreLog } from "@main/utils/logger";
 import type { ApiPlatform, ApiCallResponse } from "@shared/types/apis";
@@ -27,6 +28,8 @@ export const callPlatformApi = async (
         return { ok: true, data: await callQQMusic(name, params) };
       case "kugou":
         return { ok: true, data: await callKugou(name, params) };
+      case "ytmusic":
+        return { ok: true, data: await callYTMusic(name, params) };
       default:
         throw new Error(`unknown platform: ${platform}`);
     }

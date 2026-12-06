@@ -55,6 +55,7 @@ export default defineConfig({
         "@splayer/media-ctrl": resolve(__dirname, "native/media-ctrl"),
         "@splayer/taskbar-lyric": resolve(__dirname, "native/taskbar-lyric"),
         "@splayer/taskbar-thumbnail": resolve(__dirname, "native/taskbar-thumbnail"),
+        "@splayer/desktop-widget": resolve(__dirname, "native/desktop-widget"),
         "@splayer/opencc": resolve(__dirname, "native/opencc"),
       },
     },
@@ -97,9 +98,11 @@ export default defineConfig({
       rolldownOptions: {
         input: {
           index: resolve(__dirname, "index.html"),
+          lan: resolve(__dirname, "lan.html"),
           "desktop-lyric": resolve(__dirname, "windows/desktop-lyric/index.html"),
           "dynamic-island": resolve(__dirname, "windows/dynamic-island/index.html"),
           "taskbar-lyric": resolve(__dirname, "windows/taskbar-lyric/index.html"),
+          "desktop-widget": resolve(__dirname, "windows/desktop-widget/index.html"),
         },
       },
     },

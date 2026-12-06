@@ -4,7 +4,11 @@ import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
-import { getQualityLabel, getQualityLevel } from "@/utils/quality";
+import {
+  getHighestKnownQualityLabel,
+  getPlaybackQualityLabel,
+  isLosslessQuality,
+} from "@/utils/quality";
 import {
   canNavigateToResource,
   navigateToResource,
@@ -42,6 +46,7 @@ const lyricSourceOptions = computed<SSelectOption[]>(() => [
   { value: "qqmusic", label: t("settings.lyricSourcePreference.qqmusic") },
   { value: "kugou", label: t("settings.lyricSourcePreference.kugou") },
   { value: "netease", label: t("settings.lyricSourcePreference.netease") },
+  { value: "ytmusic", label: t("settings.lyricSourcePreference.ytmusic") },
   { value: "self", label: t("settings.lyricSourcePreference.self") },
 ]);
 
@@ -116,14 +121,20 @@ const sourceLabel = computed(() => {
 });
 
 /** 音质等级标签 */
-const quality = computed(() => media.detail?.quality ?? displayTrack.value?.quality);
-const qualityLabel = computed(() => getQualityLabel(quality.value));
+const quality = computed(() =>
+  status.currentSource ? (media.track?.quality ?? media.detail?.quality) : undefined,
+);
+const qualityLabel = computed(() =>
+  getPlaybackQualityLabel(displayTrack.value?.source, quality.value, status.resolvedQualityLevel),
+);
+const catalogLabel = computed(() =>
+  displayTrack.value?.source === "ytmusic"
+    ? undefined
+    : getHighestKnownQualityLabel(displayTrack.value),
+);
 
 /** 是否为无损级别（显示图标） */
-const showLosslessIcon = computed(() => {
-  const level = getQualityLevel(quality.value);
-  return level === "hi-res" || level === "lossless";
-});
+const showLosslessIcon = computed(() => isLosslessQuality(quality.value));
 
 /** 歌词格式标签 */
 const lyricLabel = computed(() => media.activeLyric?.format.toUpperCase() ?? "NO-LRC");
@@ -191,13 +202,23 @@ const alignItems = computed(() => {
       >
         {{ sourceLabel }}
       </span>
-      <span
-        class="inline-flex items-center gap-1 leading-none px-1.5 py-1.2 rounded-md border border-solid border-cover/30 cursor-pointer transition-colors hover:border-cover/60"
-        @click="status.audioInfoOpen = true"
+      <QualityInfoPopover
+        v-if="qualityLabel"
+        :quality="quality"
+        :track="displayTrack"
+        :note="catalogLabel ? t('quality.catalogHighest', { quality: catalogLabel }) : undefined"
+        cover
+        clickable
       >
-        <IconSpLossless v-if="showLosslessIcon" class="text-[1.4em] -my-[0.4em]" />
-        {{ qualityLabel }}
-      </span>
+        <button
+          type="button"
+          class="inline-flex items-center gap-1 leading-none px-1.5 py-1.2 rounded-md border border-solid border-cover/30 bg-transparent text-inherit cursor-pointer transition-colors hover:border-cover/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cover/50"
+          @click="status.audioInfoOpen = true"
+        >
+          <IconSpLossless v-if="showLosslessIcon" class="text-[1.4em] -my-[0.4em]" />
+          {{ qualityLabel }}
+        </button>
+      </QualityInfoPopover>
       <STooltip
         v-if="manualPicked"
         :content="t('player.lyricMatch.preferenceIgnored')"

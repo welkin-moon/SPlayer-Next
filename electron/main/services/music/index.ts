@@ -8,7 +8,7 @@ import { searchOnlineTracks } from "./onlineSearch";
 export const trackSchema = z
   .looseObject({
     id: z.string().min(1),
-    source: z.enum(["local", "streaming", "plugin", "netease", "qqmusic", "kugou"]),
+    source: z.enum(["local", "streaming", "plugin", "netease", "qqmusic", "kugou", "ytmusic"]),
     plugin: z
       .object({
         pluginId: z.string().min(1),
@@ -31,7 +31,7 @@ export const queueQuerySchema = z.strictObject({
 });
 
 export const onlineSearchSchema = z.strictObject({
-  platform: z.enum(["netease", "qqmusic", "kugou"]),
+  platform: z.enum(["netease", "qqmusic", "kugou", "ytmusic"]),
   query: z.string().trim().min(1).max(200),
   page: z.number().int().min(1).max(100).default(1),
   limit: z.number().int().min(1).max(50).default(20),

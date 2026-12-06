@@ -11,6 +11,7 @@ import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
 import { useStreamingStore } from "@/stores/streaming";
 import { usePluginsStore } from "@/stores/plugins";
+import { getTrackUniqueKey, isSameTrackIdentity } from "@/utils/trackIdentity";
 import { useMediaStore } from "@/stores/media";
 import * as queue from "@/stores/queue";
 import { isAutoMixReady, connectAutoMixComponents } from "@/services/automix";
@@ -49,11 +50,7 @@ const buildContextKey = (track: Track): string => {
   const status = useStatusStore();
 
   const parts = [
-    track.id,
-    track.source,
-    track.serverId ?? "",
-    track.originalId ?? "",
-    track.serverRevision ?? "",
+    getTrackUniqueKey(track),
     track.path ?? "",
     track.cueAudioPath ?? "",
     track.cueStartMs ?? "",
@@ -62,7 +59,12 @@ const buildContextKey = (track: Track): string => {
     settings.player.transitionMode,
     settings.player.transitionPreference,
     ...(settings.player.transitionMode === "automix"
-      ? [isAutoMixReady(), status.speed, status.pitch, status.currentTrack?.id]
+      ? [
+          isAutoMixReady(),
+          status.speed,
+          status.pitch,
+          status.currentTrack && getTrackUniqueKey(status.currentTrack),
+        ]
       : []),
     settings.player.allowTrialPlay,
     streaming.activeServerId ?? "",
@@ -225,7 +227,7 @@ export const scheduleNextTrackPreload = (): void => {
   }
   if (status.trackLoading || status.state === "loading") return;
   const currentTrack = status.currentTrack;
-  if (!currentTrack || useMediaStore().track?.id !== currentTrack.id) {
+  if (!currentTrack || !isSameTrackIdentity(useMediaStore().track, currentTrack)) {
     invalidateNextTrackPreload();
     return;
   }
@@ -291,7 +293,15 @@ export const scheduleNextTrackPreload = (): void => {
       if (source.cacheRequest) {
         const cachedPath = await source.cacheRequest(id, abort.signal);
         if (token !== currentToken) return;
-        if (cachedPath) source = { source: cachedPath, fromCache: true, provider: "cache" };
+        if (cachedPath) {
+          source = {
+            source: cachedPath,
+            fromCache: true,
+            provider: "cache",
+            resolvedMeta: source.resolvedMeta,
+            requestedQualityLevel: source.requestedQualityLevel,
+          };
+        }
       }
       let preparedId: string | undefined;
       let autoMixStartMs: number | undefined;

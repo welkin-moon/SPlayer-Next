@@ -1,8 +1,12 @@
-import type { PlaybackQueueSnapshot } from "./music";
+import type {
+  PlaybackQueueSnapshot,
+  RendererPlaybackSettings,
+  RendererPlaybackSettingsPatch,
+} from "./music";
 import type { LyricFormat } from "lyric-kit";
 
 import type { Platform } from "./platform";
-import type { MusicSearchCandidate } from "./plugin";
+import type { MusicSearchCandidate, OnlineQualityLevel } from "./plugin";
 
 /** 播放器状态 */
 export type PlayerState = "idle" | "loading" | "playing" | "paused" | "stopped";
@@ -75,6 +79,21 @@ export interface AudioQuality {
   bitsPerSample: number;
   bitRate: number;
   codec: string;
+  /** 已知的在线或平台音质档位 */
+  level?: OnlineQualityLevel;
+}
+
+/** 各音质档位对应的文件大小（字节） */
+export type QualityFileSizes = Partial<Record<OnlineQualityLevel, number>>;
+
+/** 音源解析得到的实际音质档位与体积元数据 */
+export interface ResolvedQualityMeta {
+  /** 实际命中的在线音质档位 */
+  qualityLevel?: OnlineQualityLevel;
+  /** 实际命中的音频文件大小（字节） */
+  fileSize?: number;
+  /** 是否将当前播放文件大小严格绑定到本次解析音源（未知时清空旧值） */
+  bindFileSize?: boolean;
 }
 
 /**
@@ -152,6 +171,12 @@ export interface Track {
   ctime?: number;
   /** 音质信息 */
   quality?: AudioQuality;
+  /** 各音质档位的文件大小（字节） */
+  qualitySizes?: QualityFileSizes;
+  /** 曲目目录已提供的各档位规格，不填充未验证的采样位深或声道数 */
+  qualitySpecs?: Partial<Record<OnlineQualityLevel, AudioQuality>>;
+  /** 网易云当前账号通过 song/url 实际验证可获得完整母带流；不是当前播放格式 */
+  availableMaster?: boolean;
   /** 付费标记 */
   fee?: TrackFee;
   /** 是否包含露骨内容（脏标） */
@@ -253,7 +278,9 @@ export type PlayerEvent =
   | { type: "position"; data: { position: number; duration: number } }
   | { type: "transitionReady"; data: { id: string; position: number; endPosition?: number } }
   | { type: "transition"; data: { active: boolean; mode: "crossfade" | "automix" } }
+  | { type: "seek"; data: { position: number } }
   | { type: "seekTo"; data: { position: number; requestId?: string } }
+  | { type: "setVolume"; data: { volume: number } }
   | { type: "ended"; generation?: number }
   | { type: "sourceError"; data: PlaybackFailure }
   | { type: "play" }
@@ -261,10 +288,26 @@ export type PlayerEvent =
   | { type: "stop" }
   | { type: "next" }
   | { type: "prev" }
+  | { type: "lanLocalFavorites"; data: { requestId: string } }
+  | { type: "lanPlayList"; data: { tracks: Track[]; startIndex?: number } }
+  | {
+      type: "lanQueueIndex";
+      data: { op: "play-index" | "remove-index"; index: number; id: string };
+    }
   | { type: "playTrack"; data: { track: Track } }
+  | {
+      type: "playTracks";
+      data: { tracks: Track[]; startIndex?: number; context?: PlaybackContext };
+    }
   | { type: "setShuffle"; data: { mode: ShuffleMode } }
   | { type: "setRepeat"; data: { mode: RepeatMode } }
   | { type: "getQueue"; data: { requestId: string; offset: number; limit: number } }
+  | { type: "getRendererSettings"; data: { requestId: string } }
+  | {
+      type: "updateRendererSettings";
+      data: { requestId: string; patch: RendererPlaybackSettingsPatch };
+    }
+  | { type: "syncOutputDevice"; data: { deviceId: string | null } }
   | { type: "addToQueue"; data: { tracks: Track[]; position: "next" | "end" } }
   | { type: "toggleLike" }
   | { type: "fftData"; data: FftData }
@@ -446,13 +489,14 @@ export interface PlayerApi {
   /** 同步当前歌曲喜欢状态到托盘 */
   syncLikeState: (liked: boolean) => void;
   /** 广播播放控制事件 */
-  dispatch: (type: string) => void;
+  dispatch: (type: string, data?: unknown) => void;
   /**
    * 回传主进程请求的队列分页
    * @param requestId - 队列查询标识
    * @param snapshot - 队列分页及当前播放索引
    */
   respondQueue: (requestId: string, snapshot: PlaybackQueueSnapshot) => void;
+  respondRendererSettings: (requestId: string, settings: RendererPlaybackSettings) => void;
   /** 回传外部定位请求的最终结果 */
   respondSeek: (requestId: string, success: boolean) => void;
   /** 订阅播放事件 */

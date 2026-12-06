@@ -6,7 +6,13 @@
  */
 
 import type { DownloadTask, DownloadProgress, DownloadStatus } from "@shared/types/download";
+import type { Ref } from "vue";
+import type { QualityLevel } from "@/utils/quality";
+import { isSameTrackIdentity } from "@/utils/trackIdentity";
 import type { Track } from "@shared/types/player";
+import { isPlatform } from "@shared/types/platform";
+import { buildSongCacheKey } from "@shared/utils/songCacheKey";
+import { useSettingsStore } from "@/stores/settings";
 import { initDownloadResolver } from "@/services/download/resolver";
 
 export const useDownloadStore = defineStore("download", () => {
@@ -107,3 +113,121 @@ export const useDownloadStore = defineStore("download", () => {
     clearFinished,
   };
 });
+
+/**
+ * 菜单打开时查询仍在磁盘上的同档下载文件
+ * @param track - 当前菜单的曲目
+ * @param open - 菜单是否打开
+ * @param menuLevels - 菜单中可见的档位
+ * @returns 本轮已验证的下载档位
+ */
+export const useDownloadedQualityLevels = (
+  track: Ref<Track | null | undefined>,
+  open: Ref<boolean>,
+  menuLevels: Ref<readonly QualityLevel[]>,
+) => {
+  const downloads = useDownloadStore();
+  const levels = shallowRef<ReadonlySet<QualityLevel>>(new Set());
+  const query = computed(() => {
+    const current = track.value;
+    if (!open.value || !current || !isPlatform(current.source) || current.source === "ytmusic")
+      return null;
+    const candidates = new Set<QualityLevel>();
+    for (const task of downloads.historyTasks) {
+      if (
+        task.status === "done" &&
+        task.filePath &&
+        task.resolvedQualityLevel &&
+        isSameTrackIdentity(task.track, current)
+      ) {
+        candidates.add(task.resolvedQualityLevel);
+      }
+    }
+    return {
+      source: current.source,
+      id: current.id,
+      candidates: menuLevels.value.filter((level) => candidates.has(level)),
+    };
+  });
+  watch(
+    open,
+    (opened) => {
+      if (opened) void downloads.init().catch(() => undefined);
+    },
+    { immediate: true },
+  );
+  watch(
+    () => JSON.stringify(query.value),
+    async (_key, _oldKey, onCleanup) => {
+      levels.value = new Set();
+      if (!query.value) return;
+      const { source, id, candidates } = query.value;
+      let cancelled = false;
+      onCleanup(() => {
+        cancelled = true;
+      });
+      const checked = await Promise.all(
+        candidates.map(async (qualityLevel) => {
+          const file = await window.api.download
+            .lookup({ source, id, qualityLevel })
+            .catch(() => null);
+          return file?.filePath && file.resolvedQualityLevel === qualityLevel ? qualityLevel : null;
+        }),
+      );
+      if (!cancelled) levels.value = new Set(checked.filter((level) => level !== null));
+    },
+    { immediate: true },
+  );
+  return levels;
+};
+
+/**
+ * 菜单打开时集中查询已验证键对应的完整歌曲缓存
+ * @param track - 当前菜单的曲目
+ * @param open - 菜单是否打开
+ * @param menuLevels - 菜单中可见的档位
+ * @returns 本轮已验证的缓存档位
+ */
+export const useCachedQualityLevels = (
+  track: Ref<Track | null | undefined>,
+  open: Ref<boolean>,
+  menuLevels: Ref<readonly QualityLevel[]>,
+) => {
+  const settings = useSettingsStore();
+  const levels = shallowRef<ReadonlySet<QualityLevel>>(new Set());
+  const lookups = computed(() => {
+    const current = track.value;
+    if (
+      !open.value ||
+      !settings.system.cache?.songCache?.enabled ||
+      !current ||
+      !isPlatform(current.source) ||
+      current.source === "ytmusic"
+    )
+      return [];
+    return menuLevels.value.flatMap((level) => {
+      const key = buildSongCacheKey(current, level, true);
+      return key ? [{ key, level }] : [];
+    });
+  });
+  watch(
+    () => JSON.stringify(lookups.value),
+    async (_key, _oldKey, onCleanup) => {
+      levels.value = new Set();
+      if (!lookups.value.length) return;
+      let cancelled = false;
+      onCleanup(() => {
+        cancelled = true;
+      });
+      const checked = await Promise.all(
+        lookups.value.map(async ({ key, level }) => {
+          const path = await window.api.cache.song.lookup(key).catch(() => null);
+          return path ? level : null;
+        }),
+      );
+      if (!cancelled) levels.value = new Set(checked.filter((level) => level !== null));
+    },
+    { immediate: true },
+  );
+  return levels;
+};

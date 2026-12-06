@@ -1,6 +1,8 @@
 import path from "node:path";
 import { net, protocol, session } from "electron";
-import { getAppCacheDir } from "./config";
+import { getAppCacheDir, getBackgroundsDir } from "./config";
+import { parseBackgroundUrl } from "@shared/utils/background";
+import { serveBackgroundVideo } from "./backgroundVideo";
 
 /** cache:// 协议方案名 */
 const SCHEME = "cache";
@@ -20,7 +22,6 @@ export const registerCacheScheme = (): void => {
         corsEnabled: true,
         secure: true,
         supportFetchAPI: true,
-        bypassCSP: true,
         stream: true,
       },
     },
@@ -31,7 +32,6 @@ export const registerCacheScheme = (): void => {
         corsEnabled: true,
         secure: true,
         supportFetchAPI: true,
-        bypassCSP: true,
         stream: true,
       },
     },
@@ -40,6 +40,17 @@ export const registerCacheScheme = (): void => {
 
 /** cache:// 协议的处理函数 */
 const cacheHandler = (request: Request): Response | Promise<Response> => {
+  if (request.url.startsWith("cache://backgrounds/")) {
+    const asset = parseBackgroundUrl(request.url);
+    if (!asset || asset.kind === "html") return new Response(null, { status: 404 });
+    if (asset.extension === "mp4" || asset.extension === "mov") {
+      return serveBackgroundVideo(
+        request,
+        path.join(getBackgroundsDir(), asset.name),
+        asset.extension,
+      );
+    }
+  }
   // 剥离查询串：?v=xxx 仅用于封面替换后的缓存失效，不参与路径解析
   const withoutQuery = request.url.split("?")[0];
   const relativePath = decodeURIComponent(withoutQuery.slice(`${SCHEME}://`.length));

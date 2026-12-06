@@ -90,6 +90,20 @@ export const setNormalizationEnabled = (enabled: boolean): void => {
   }
 };
 
+/** 同步渐入渐出时长到播放器（毫秒，0 表示禁用） */
+export const setFadeDuration = (durationMs: number): void => {
+  if (playerInstance) {
+    playerInstance.setFadeDuration(durationMs);
+  }
+};
+
+/** 同步音量到播放器（0.0 ~ 1.0） */
+export const setVolume = (volume: number): void => {
+  if (playerInstance) {
+    playerInstance.setVolume(volume);
+  }
+};
+
 /** 同步均衡器开关到播放器 */
 export const setEqualizerEnabled = (enabled: boolean): void => {
   if (playerInstance) {

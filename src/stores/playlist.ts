@@ -1,3 +1,4 @@
+import { isLanClient } from "@/lan/client";
 import localforage from "localforage";
 import type { Track } from "@shared/types/player";
 import type { LegacyPlaylistRecord, PlaylistSummary } from "@shared/types/playlist";
@@ -31,7 +32,7 @@ export const usePlaylistStore = defineStore("playlist", () => {
 
   /** 加载全部类型的歌单列表 */
   const load = async (): Promise<void> => {
-    await migrateLegacy();
+    if (!isLanClient()) await migrateLegacy();
     playlists.value = await window.api.playlist.list();
     initialized.value = true;
   };
@@ -136,6 +137,15 @@ export const usePlaylistStore = defineStore("playlist", () => {
     await legacyDb.clear();
     playlists.value = [];
   };
+
+  // 订阅主进程本地歌单变更通知，保持侧边栏与歌单视图实时同步
+  const offChanged = window.api.playlist?.onChanged?.(() => {
+    void load();
+  });
+
+  onScopeDispose(() => {
+    offChanged?.();
+  });
 
   return {
     playlists,

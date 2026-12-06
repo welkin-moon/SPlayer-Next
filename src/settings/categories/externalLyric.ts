@@ -392,6 +392,90 @@ const taskbarLyricSection: SettingSection = {
   ],
 };
 
+const desktopWidgetSection: SettingSection = {
+  id: "desktopWidget",
+  tag: { text: "Beta" },
+  items: [
+    {
+      key: "desktopWidgetEnabled",
+      type: "switch",
+      binding: { store: "settings", path: "isDesktopWidgetOpen" },
+      defaultValue: false,
+    },
+    {
+      key: "desktopWidgetPreset",
+      type: "select",
+      binding: { store: "settings", path: "system.desktopWidget.preset" },
+      options: [
+        { value: "compact", labelKey: "settings.desktopWidgetPreset.compact" },
+        { value: "medium", labelKey: "settings.desktopWidgetPreset.medium" },
+        { value: "large", labelKey: "settings.desktopWidgetPreset.large" },
+      ],
+      defaultValue: "medium",
+    },
+    {
+      key: "desktopWidgetTheme",
+      type: "select",
+      binding: { store: "settings", path: "system.desktopWidget.theme" },
+      options: [
+        { value: "dark", labelKey: "settings.desktopWidgetTheme.dark" },
+        { value: "light", labelKey: "settings.desktopWidgetTheme.light" },
+        { value: "cover", labelKey: "settings.desktopWidgetTheme.cover" },
+      ],
+      defaultValue: "dark",
+    },
+    {
+      key: "desktopWidgetPinMode",
+      type: "select",
+      binding: { store: "settings", path: "system.desktopWidget.pinMode" },
+      options: [
+        { value: "alwaysOnTop", labelKey: "settings.desktopWidgetPinMode.alwaysOnTop" },
+        { value: "normal", labelKey: "settings.desktopWidgetPinMode.normal" },
+        ...(navigator.platform.startsWith("Win")
+          ? [{ value: "desktop", labelKey: "settings.desktopWidgetPinMode.desktop" }]
+          : []),
+      ],
+      defaultValue: "alwaysOnTop",
+    },
+    {
+      key: "desktopWidgetOpacity",
+      type: "slider",
+      binding: { store: "settings", path: "system.desktopWidget.opacity" },
+      min: 0.4,
+      max: 1,
+      step: 0.02,
+      defaultValue: 0.92,
+      marks: { 0.4: "40%", 0.7: "70%", 1: "100%" },
+    },
+    {
+      key: "desktopWidgetLocked",
+      type: "switch",
+      binding: { store: "settings", path: "system.desktopWidget.locked" },
+      defaultValue: false,
+    },
+    {
+      key: "desktopWidgetMagneticSnap",
+      type: "switch",
+      binding: { store: "settings", path: "system.desktopWidget.magneticSnap" },
+      defaultValue: true,
+    },
+    {
+      key: "desktopWidgetShowLyric",
+      type: "switch",
+      binding: { store: "settings", path: "system.desktopWidget.showLyric" },
+      defaultValue: true,
+      children: [
+        {
+          key: "desktopWidgetShowTranslation",
+          type: "switch",
+          binding: { store: "settings", path: "system.desktopWidget.showTranslation" },
+          defaultValue: false,
+        },
+      ],
+    },
+  ],
+};
+
 const externalLyricCategory: SettingCategory = {
   id: "externalLyric",
   icon: IconLucideMonitor,
@@ -400,6 +484,7 @@ const externalLyricCategory: SettingCategory = {
     dynamicIslandSection,
     // taskbarLyric 仅 Windows 可用
     ...(navigator.platform.startsWith("Win") ? [taskbarLyricSection] : []),
+    desktopWidgetSection,
   ],
 };
 

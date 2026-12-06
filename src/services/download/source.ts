@@ -14,6 +14,7 @@ export interface DownloadSource {
   format?: string;
   /** 已知体积（字节） */
   size?: number;
+  level?: QualityLevel;
 }
 
 /**
@@ -48,11 +49,13 @@ export const resolveDownloadSource = async (
   // 官方播放直链
   if (track.source === "qqmusic") {
     const resolved = await resolveQQMusicUrl(track, level);
-    if (resolved.available) return { url: resolved.url };
+    if (resolved.available)
+      return { url: resolved.url, format: resolved.format, level: resolved.level };
   }
   if (track.source === "kugou") {
     const resolved = await resolveKugouUrl(track, level);
-    if (resolved.available) return { url: resolved.url };
+    if (resolved.available)
+      return { url: resolved.url, format: resolved.format, level: resolved.level };
   }
   // 其他播放源走插件
   if (isPlatform(track.source)) {

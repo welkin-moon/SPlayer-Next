@@ -3,6 +3,8 @@
  */
 
 import { getDb, isDbOpen } from "./index";
+import { existsSync } from "node:fs";
+import { mergeTopTracks } from "./topTracks";
 import { libraryLog } from "@main/utils/logger";
 import type { Artist, Track } from "@shared/types/player";
 import type {
@@ -163,18 +165,19 @@ export const getTopTracks = (limit: number): TopTrack[] => {
   try {
     const rows = getDb()
       .prepare(
-        `SELECT track_json, COUNT(*) AS plays
+        `SELECT track_json, COUNT(*) AS plays, MAX(started_at) AS last_played
          FROM play_history
          WHERE source != 'streaming'
          GROUP BY source, track_id
          ORDER BY plays DESC, MAX(started_at) DESC
          LIMIT ?`,
       )
-      .all(limit) as { track_json: string; plays: number }[];
-    return rows.map((row) => ({
-      track: JSON.parse(row.track_json) as Track,
-      playCount: row.plays,
-    }));
+      .all(Math.max(limit * 32, 256)) as {
+      track_json: string;
+      plays: number;
+      last_played: number;
+    }[];
+    return mergeTopTracks(rows, limit, existsSync);
   } catch (error) {
     libraryLog.error("读取最常播放失败:", error);
     return [];

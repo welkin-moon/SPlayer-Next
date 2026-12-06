@@ -6,20 +6,27 @@
  */
 import type { DownloadResolution, DownloadResolvePayload } from "@shared/types/download";
 import i18n from "@/i18n";
-import { resolveDownloadSource } from "@/services/download/source";
+import { resolveDownloadSource, type DownloadSource } from "@/services/download/source";
 import { resolveDownloadLyric } from "@/services/download/lyric";
 import { buildDownloadLyric } from "@/utils/lyric/serialize";
 import { toast } from "@/composables/useToast";
 
-/** 解析单个任务的 URL 与歌词 */
+/**
+ * 解析单个任务的音频地址与歌词；命中本地缓存时跳过音频地址请求
+ * @param payload - 主进程下发的解析请求载荷
+ * @returns 补全后的下载解析结果
+ */
 const resolvePayload = async (payload: DownloadResolvePayload): Promise<DownloadResolution> => {
-  const source = await resolveDownloadSource(
-    payload.track,
-    payload.qualityLevel,
-    payload.usePlaybackForDownload,
-  );
-  if (!source) throw new Error("no download source");
   const { tagOptions } = payload;
+  let source: DownloadSource | null = null;
+  if (!payload.skipAudioSource) {
+    source = await resolveDownloadSource(
+      payload.track,
+      payload.qualityLevel,
+      payload.usePlaybackForDownload,
+    );
+    if (!source) throw new Error("no download source");
+  }
   let lyricText: string | undefined;
   let ttmlText: string | undefined;
   if (tagOptions.embedLyric || tagOptions.writeLrc || tagOptions.saveTtml) {
@@ -44,9 +51,10 @@ const resolvePayload = async (payload: DownloadResolvePayload): Promise<Download
     }
   }
   return {
-    url: source.url,
-    declaredFormat: source.format,
-    declaredSize: source.size,
+    url: source?.url ?? "",
+    declaredFormat: source?.format,
+    declaredSize: source?.size,
+    resolvedQualityLevel: source?.level,
     lyricText,
     ttmlText,
   };
@@ -58,7 +66,9 @@ export const initDownloadResolver = (): (() => void) =>
     resolvePayload(payload)
       .then((res) => window.api.download.submitResolution(payload.taskId, res))
       .catch(() => {
-        toast.error(i18n.global.t("download.resolveFailed", { title: payload.track.title }));
+        if (!payload.skipAudioSource) {
+          toast.error(i18n.global.t("download.resolveFailed", { title: payload.track.title }));
+        }
         void window.api.download.failResolution(payload.taskId);
       });
   });

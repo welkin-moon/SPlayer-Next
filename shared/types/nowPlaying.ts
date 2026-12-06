@@ -22,6 +22,10 @@ export interface NowPlayingSnapshot {
   speed: number;
   /** 当前曲目的歌词偏移（ms，正值为歌词提前） */
   lyricOffsetMs: number;
+  /** 当前曲目是否已喜欢 */
+  liked: boolean;
+  /** 当前播放器线性音量（0.0 ~ 1.0） */
+  volume: number;
   /** position 真实成立的主进程时钟（Date.now 毫秒），接收端用于补偿其过期时长 */
   sendTimestamp: number;
 }
@@ -61,4 +65,8 @@ export interface NowPlayingApi {
   onPositionSync: (callback: (data: NowPlayingPositionSync) => void) => () => void;
   /** 订阅当前曲目歌词偏移变化 */
   onLyricOffsetChange: (callback: (data: NowPlayingLyricOffsetSync) => void) => () => void;
+  /** 订阅当前曲目喜欢状态变化 */
+  onLikeChange: (callback: (data: { liked: boolean }) => void) => () => void;
+  /** 订阅当前播放器音量变化 */
+  onVolumeChange: (callback: (data: { volume: number }) => void) => () => void;
 }

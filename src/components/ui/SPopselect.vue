@@ -1,10 +1,16 @@
 <script setup lang="ts">
 import type { SSelectOption } from "./SSelect.vue";
+import type { QualityBadge } from "@/utils/quality";
 import { usePopupZIndex } from "@/composables/useZIndex";
+
+export interface SPopselectOption extends SSelectOption {
+  /** 当前选项已确认的播放与文件状态 */
+  badges?: QualityBadge[];
+}
 
 export interface SPopselectProps {
   modelValue?: string | number | boolean;
-  options?: SSelectOption[];
+  options?: SPopselectOption[];
   disabled?: boolean;
   /** 弹出位置 */
   side?: "top" | "right" | "bottom" | "left";
@@ -70,7 +76,7 @@ const handleChange = (val: string): void => {
         :align="align"
         :side-offset="sideOffset"
         :collision-padding="12"
-        :style="{ minWidth: `${minWidth}px`, zIndex }"
+        :style="{ minWidth: `${minWidth}px`, maxWidth: 'calc(100vw - 24px)', zIndex }"
         :class="[
           'rounded-lg shadow-lg text-sm data-[state=open]:animate-popover-in data-[state=closed]:animate-popover-out',
           cover
@@ -86,7 +92,8 @@ const handleChange = (val: string): void => {
             :value="String(opt.value)"
             :title="opt.label"
             :class="[
-              'relative flex items-center h-8 px-2.5 pr-7 rounded-md cursor-pointer outline-none focus-visible:outline-none transition-colors duration-200',
+              'relative flex items-center min-h-8 px-2.5 pr-7 rounded-md cursor-pointer outline-none focus-visible:outline-none transition-colors duration-200',
+              opt.specs || opt.badges?.length ? 'py-1.5' : 'h-8',
               cover ? 'data-[highlighted]:bg-white/10' : 'data-[highlighted]:bg-on-surface/8',
               opt.value === modelValue
                 ? cover
@@ -97,8 +104,46 @@ const handleChange = (val: string): void => {
                   : 'text-on-surface',
             ]"
           >
-            <SelectItemText class="flex-1 truncate">{{ opt.label }}</SelectItemText>
-            <SelectItemIndicator class="absolute right-2">
+            <SelectItemText class="min-w-0 flex-1">
+              <span class="flex flex-col gap-0.5 min-w-0">
+                <span class="truncate">{{ opt.label }}</span>
+                <span v-if="opt.badges?.length" class="flex flex-wrap gap-x-2 gap-y-0.5">
+                  <span
+                    v-for="badge in opt.badges"
+                    :key="badge"
+                    class="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] leading-tight opacity-80"
+                  >
+                    <IconLucideVolume2
+                      v-if="badge === 'playing'"
+                      class="size-3"
+                      aria-hidden="true"
+                    />
+                    <IconLucideDownload
+                      v-else-if="badge === 'downloaded'"
+                      class="size-3"
+                      aria-hidden="true"
+                    />
+                    <IconLucideDatabase v-else class="size-3" aria-hidden="true" />
+                    {{ $t("quality.badge." + badge) }}
+                  </span>
+                </span>
+                <span
+                  v-if="opt.specs"
+                  class="text-[11px] leading-tight tabular-nums truncate"
+                  :class="cover ? 'text-cover/55' : 'text-on-surface-variant/65'"
+                >
+                  {{ opt.specs }}
+                </span>
+              </span>
+            </SelectItemText>
+            <span
+              v-if="opt.hint"
+              class="ml-2 shrink-0 text-xs tabular-nums"
+              :class="cover ? 'text-cover/50' : 'text-on-surface-variant/65'"
+            >
+              {{ opt.hint }}
+            </span>
+            <SelectItemIndicator v-if="!opt.badges?.includes('playing')" class="absolute right-2">
               <IconLucideCheck class="size-3.5" :class="cover ? 'text-cover' : 'text-primary'" />
             </SelectItemIndicator>
           </SelectItem>

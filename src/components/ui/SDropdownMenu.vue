@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Component } from "vue";
+import type { QualityBadge } from "@/utils/quality";
 import { usePopupZIndex } from "@/composables/useZIndex";
 
 export interface DropdownMenuItem {
@@ -7,6 +8,16 @@ export interface DropdownMenuItem {
   key: string;
   /** 显示文本 */
   label: string;
+  /** 可选右侧辅助提示（如文件大小） */
+  hint?: string;
+  /** 可选的第二行音频规格（仅显示真实可用元数据） */
+  details?: string;
+  /** 当前档位已确认的播放与文件状态 */
+  badges?: QualityBadge[];
+  /** 子菜单的选择说明 */
+  submenuNote?: string;
+  /** 子菜单对应的实际播放格式 */
+  submenuPlayback?: string;
   /** 图标组件 */
   icon?: Component;
   /** 是否禁用 */
@@ -42,6 +53,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   select: [key: string];
+  "update:open": [open: boolean];
 }>();
 
 const { zIndex, onOpenChange } = usePopupZIndex();
@@ -85,7 +97,12 @@ const menuItemClass = computed(() =>
 </script>
 
 <template>
-  <DropdownMenuRoot @update:open="onOpenChange">
+  <DropdownMenuRoot
+    @update:open="
+      onOpenChange($event);
+      emit('update:open', $event);
+    "
+  >
     <DropdownMenuTrigger as="div" class="inline-flex">
       <slot name="trigger" />
     </DropdownMenuTrigger>
@@ -115,8 +132,26 @@ const menuItemClass = computed(() =>
                 :avoid-collisions="true"
                 :collision-padding="12"
                 :style="{ zIndex }"
-                :class="[contentClass, 'max-h-60 overflow-y-auto']"
+                :class="[
+                  contentClass,
+                  'max-h-72 overflow-y-auto max-w-[min(22rem,calc(100vw_-_24px))]',
+                  item.submenuNote && 'min-w-64',
+                ]"
               >
+                <div
+                  v-if="item.submenuNote || item.submenuPlayback"
+                  class="w-0 min-w-full px-2 py-1.5 text-xs leading-snug"
+                  :class="cover ? 'text-cover/75' : 'text-on-surface-variant'"
+                >
+                  <div v-if="item.submenuNote">{{ item.submenuNote }}</div>
+                  <div
+                    v-if="item.submenuPlayback"
+                    class="mt-0.5 flex items-start gap-1.5 tabular-nums"
+                  >
+                    <IconLucideVolume2 class="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>{{ $t("quality.actualPlayback") }} · {{ item.submenuPlayback }}</span>
+                  </div>
+                </div>
                 <template v-for="(child, childIndex) in item.children" :key="child.key">
                   <SDivider
                     v-if="child.separator && childIndex > 0"
@@ -134,7 +169,38 @@ const menuItemClass = computed(() =>
                       v-if="child.icon"
                       class="size-3.5 opacity-60 shrink-0"
                     />
-                    <span>{{ child.label }}</span>
+                    <span class="min-w-0 flex-1 flex flex-col gap-0.5">
+                      <span class="truncate">{{ child.label }}</span>
+                      <span v-if="child.badges?.length" class="flex flex-wrap gap-x-2 gap-y-0.5">
+                        <span
+                          v-for="badge in child.badges"
+                          :key="badge"
+                          class="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] leading-tight opacity-80"
+                        >
+                          <IconLucideVolume2
+                            v-if="badge === 'playing'"
+                            class="size-3"
+                            aria-hidden="true"
+                          />
+                          <IconLucideDownload
+                            v-else-if="badge === 'downloaded'"
+                            class="size-3"
+                            aria-hidden="true"
+                          />
+                          <IconLucideDatabase v-else class="size-3" aria-hidden="true" />
+                          {{ $t("quality.badge." + badge) }}
+                        </span>
+                      </span>
+                      <span
+                        v-if="child.details"
+                        class="text-[11px] leading-tight opacity-60 tabular-nums truncate"
+                      >
+                        {{ child.details }}
+                      </span>
+                    </span>
+                    <span v-if="child.hint" class="ml-2 shrink-0 text-xs opacity-55 tabular-nums">
+                      {{ child.hint }}
+                    </span>
                   </DropdownMenuItem>
                 </template>
               </DropdownMenuSubContent>
@@ -149,6 +215,9 @@ const menuItemClass = computed(() =>
           >
             <component :is="item.icon" v-if="item.icon" class="size-3.5 opacity-60 shrink-0" />
             <span>{{ item.label }}</span>
+            <span v-if="item.hint" class="ml-auto pl-3 text-xs opacity-55 tabular-nums">
+              {{ item.hint }}
+            </span>
           </DropdownMenuItem>
         </template>
       </DropdownMenuContent>

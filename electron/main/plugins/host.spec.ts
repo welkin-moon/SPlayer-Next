@@ -18,6 +18,7 @@ vi.mock("@main/services/nowPlaying", () => ({ lightSnapshot: vi.fn() }));
 vi.mock("@main/apis/netease", () => ({ callNetease: mocks.callNetease }));
 vi.mock("@main/apis/qqmusic", () => ({ callQQMusic: vi.fn() }));
 vi.mock("@main/apis/kugou", () => ({ callKugou: vi.fn() }));
+vi.mock("@main/apis/ytmusic", () => ({ callYTMusic: vi.fn() }));
 vi.mock("@main/services/music", () => ({}));
 vi.mock("@main/utils/logger", () => ({ coreLog: { warn: vi.fn() } }));
 

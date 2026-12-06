@@ -26,6 +26,12 @@ export interface NowPlayingSync {
   wordTimed: Ref<boolean>;
   playing: Ref<boolean>;
   primaryIndex: Ref<number>;
+  /** 低频同步的当前播放进度（ms，约 5Hz 更新，适合进度条展示） */
+  position: Ref<number>;
+  /** 当前曲目是否已喜欢 */
+  liked: Ref<boolean>;
+  /** 当前播放器线性音量（0.0 ~ 1.0） */
+  volume: Ref<number>;
 }
 
 /**
@@ -40,6 +46,9 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
   const wordTimed = ref(false);
   const playing = ref(false);
   const primaryIndex = ref(-1);
+  const position = ref(0);
+  const liked = ref(false);
+  const volume = ref(1);
 
   let anchorPos = 0;
   let anchorPerf = 0;
@@ -96,6 +105,9 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
     playing.value = snap.playing;
     speed = snap.speed;
     lyricOffsetMs = snap.lyricOffsetMs;
+    position.value = snap.position;
+    liked.value = snap.liked;
+    volume.value = snap.volume;
     primaryIndex.value = -1;
     resetAnchor(snap.position, snap.sendTimestamp);
   };
@@ -108,13 +120,29 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
   };
 
   const tick = (): void => {
+    if (document.hidden) {
+      rafId = null;
+      return;
+    }
     syncOnce();
     rafId = playing.value ? requestAnimationFrame(tick) : null;
   };
 
   const kickTick = (): void => {
-    if (rafId !== null) return;
+    if (rafId !== null || document.hidden) return;
     rafId = requestAnimationFrame(tick);
+  };
+
+  const handleVisibilityChange = (): void => {
+    if (document.hidden) {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      return;
+    }
+    syncOnce();
+    kickTick();
   };
 
   const unsubscribers: Array<() => void> = [];
@@ -127,6 +155,8 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
       console.error(`[${logTag}] requestSnapshot failed`, error);
     }
 
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
     unsubscribers.push(
       window.api.nowPlaying.onLyricChange((snap) => {
         applySnapshot(snap);
@@ -134,6 +164,7 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
       }),
       window.api.nowPlaying.onPositionSync((data) => {
         playing.value = data.playing;
+        position.value = data.position;
         applyAnchor(data.position, data.sendTimestamp, data.speed);
         kickTick();
       }),
@@ -142,12 +173,19 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
         // 暂停时主动重算一次
         syncOnce();
       }),
+      window.api.nowPlaying.onLikeChange(({ liked: nextLiked }) => {
+        liked.value = nextLiked;
+      }),
+      window.api.nowPlaying.onVolumeChange(({ volume: nextVolume }) => {
+        volume.value = nextVolume;
+      }),
     );
 
     kickTick();
   });
 
   onBeforeUnmount(() => {
+    document.removeEventListener("visibilitychange", handleVisibilityChange);
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
@@ -155,5 +193,5 @@ export const useNowPlayingSync = (options: NowPlayingSyncOptions): NowPlayingSyn
     for (const off of unsubscribers) off();
   });
 
-  return { track, lyric, wordTimed, playing, primaryIndex };
+  return { track, lyric, wordTimed, playing, primaryIndex, position, liked, volume };
 };

@@ -5,6 +5,12 @@ import { clearNeteaseCookies, mergeNeteaseCookies } from "@main/apis/netease";
 import { cookieToJson } from "@main/apis/netease/core/cookie";
 import { clearQQMusicCookies, mergeQQMusicCookies } from "@main/apis/qqmusic";
 import { clearKugouSession, mergeKugouSession } from "@main/apis/kugou";
+import {
+  clearYTMusicCookies,
+  replaceYTMusicCookies,
+  sanitizeYTMusicCookieInput,
+  verifyYTMusicCandidateCookies,
+} from "@main/apis/ytmusic";
 import { openNeteaseLoginWindow } from "@main/window/login";
 import { coreLog } from "@main/utils/logger";
 import type { ApiPlatform } from "@shared/types/apis";
@@ -25,6 +31,7 @@ export const registerApisIpc = (): void => {
     if (platform === "netease") clearNeteaseCookies();
     if (platform === "qqmusic") clearQQMusicCookies();
     if (platform === "kugou") clearKugouSession();
+    if (platform === "ytmusic") clearYTMusicCookies();
   });
 
   /** 打开官方网页登录，成功后把 cookies 合并写入 session */
@@ -44,7 +51,20 @@ export const registerApisIpc = (): void => {
   });
 
   /** 手动写入 cookie 登录 */
-  ipcMain.handle("apis:setCookie", (_evt, platform: ApiPlatform, raw: string) => {
+  ipcMain.handle("apis:setCookie", async (_evt, platform: ApiPlatform, raw: string) => {
+    if (platform === "ytmusic") {
+      const sanitized = sanitizeYTMusicCookieInput(raw);
+      if (!sanitized.ok) return { ok: false, error: sanitized.error };
+      const verified = await verifyYTMusicCandidateCookies(sanitized.cookies);
+      if (verified.status === "network_error") {
+        return { ok: false, error: `network_error: ${verified.error}` };
+      }
+      if (verified.status !== "valid") {
+        return { ok: false, error: "invalid_cookie" };
+      }
+      replaceYTMusicCookies(sanitized.cookies);
+      return { ok: true };
+    }
     const parsed = cookieToJson(raw);
     if (platform === "netease") {
       if (!parsed.MUSIC_U) return { ok: false, error: "missing MUSIC_U" };

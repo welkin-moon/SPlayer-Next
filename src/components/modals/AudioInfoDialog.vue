@@ -3,6 +3,15 @@ import type { AudioStreamInfo } from "@shared/types/player";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
+import {
+  formatBitDepth,
+  formatBitRate,
+  formatChannels,
+  formatSampleRate,
+  getQualityLevel,
+  getTrackFileSize,
+} from "@/utils/quality";
+import { formatFileSize } from "@/utils/format";
 
 const { t } = useI18n();
 const media = useMediaStore();
@@ -14,9 +23,12 @@ const streamInfo = ref<AudioStreamInfo | null>(null);
 
 /** 获取底层真实流信息 */
 const fetchStreamInfo = async () => {
+  const activeSource = status.currentSource;
+  streamInfo.value = null;
+  if (!activeSource || status.trackLoading) return;
   try {
     const res = await window.api.player.getStreamInfo();
-    if (res?.success && res.data) {
+    if (status.currentSource === activeSource && res?.success && res.data) {
       streamInfo.value = res.data;
     }
   } catch {
@@ -26,7 +38,13 @@ const fetchStreamInfo = async () => {
 
 // 弹窗打开或播放状态变化时刷新真实底层数据
 watch(
-  () => [status.audioInfoOpen, status.state, media.track?.id],
+  () => [
+    status.audioInfoOpen,
+    status.state,
+    status.currentSource,
+    status.trackLoading,
+    media.track?.id,
+  ],
   ([open]) => {
     if (open) {
       void fetchStreamInfo();
@@ -35,88 +53,81 @@ watch(
   { immediate: true },
 );
 
-/** 音频元数据规格 */
-const quality = computed(() => media.detail?.quality ?? media.track?.quality);
+/** 只有已经加载并正在播放/暂停的音轨才可视为当前真实音源；防止切歌时显示上首参数。 */
+const hasLoadedSource = computed(
+  () =>
+    !status.trackLoading &&
+    Boolean(status.currentSource) &&
+    (status.state === "playing" || status.state === "paused"),
+);
+const quality = computed(() =>
+  hasLoadedSource.value ? (media.track?.quality ?? media.detail?.quality) : undefined,
+);
+
+/** 当前音源所属平台 */
+const sourceProviderText = computed(() => {
+  switch (media.track?.source) {
+    case "ytmusic":
+      return "YouTube Music";
+    case "netease":
+      return status.currentSource && !/^https?:\/\//i.test(status.currentSource)
+        ? "网易云 · " + t("quality.sourceCached")
+        : "网易云音乐";
+    case "qqmusic":
+      return "QQ Music";
+    case "kugou":
+      return "酷狗音乐";
+    case "local":
+      return t("quality.sourceLocal");
+    case "streaming":
+      return t("quality.sourceStreaming");
+    case "plugin":
+      return t("quality.sourcePlugin");
+    default:
+      return "--";
+  }
+});
 
 /** 编码格式 */
 const codecText = computed(() => quality.value?.codec?.toUpperCase() || "--");
 
-/**
- * 格式化采样率显示文本
- * @param sampleRateHz - 采样率（Hz）
- * @returns 格式化后的采样率文本
- */
-const formatSampleRate = (sampleRateHz?: number): string => {
-  if (!sampleRateHz) {
-    return "--";
-  }
-  return `${(sampleRateHz / 1000).toFixed(1)} kHz`;
-};
+/** 音质档位文案 */
+const qualityTierText = computed(() =>
+  quality.value && media.track?.source !== "ytmusic"
+    ? t(`settings.songLevel.${getQualityLevel(quality.value)}`)
+    : "--",
+);
 
-/**
- * 格式化位深显示文本
- * @param bits - 位深
- * @returns 格式化后的位深文本
- */
-const formatBitDepth = (bits?: number): string => {
-  if (!bits || bits <= 0) {
-    return "--";
-  }
-  return `${bits} bit`;
-};
-
-/**
- * 格式化比特率显示文本
- * @param rawBitRate - 原始比特率数值
- * @returns 格式化后的比特率文本
- */
-const formatBitRate = (rawBitRate?: number): string => {
-  if (!rawBitRate) {
-    return "--";
-  }
-  const bitRateKbps = rawBitRate > 10000 ? Math.round(rawBitRate / 1000) : Math.round(rawBitRate);
-  return `${bitRateKbps} kbps`;
-};
-
-/**
- * 格式化声道数显示文本
- * @param channelCount - 声道数量
- * @returns 格式化后的声道文本
- */
-const formatChannels = (channelCount?: number): string => {
-  if (!channelCount) {
-    return "--";
-  }
-  if (channelCount === 1) {
-    return `${t("quality.mono")} · 1`;
-  }
-  if (channelCount === 2) {
-    return `${t("quality.stereo")} · 2`;
-  }
-  return `${t("quality.multiChannel")} · ${channelCount}`;
-};
-
-/** 核心参数小卡片数据 */
-const coreCards = computed(() => {
-  const currentQuality = quality.value;
-  const currentStream = streamInfo.value;
-
-  const outputSampleRate = currentStream?.outputSampleRate || currentQuality?.sampleRate;
-  const outputBitDepth =
-    currentStream?.outputBits ||
-    (currentQuality?.bitsPerSample && currentQuality.bitsPerSample > 0
-      ? currentQuality.bitsPerSample
-      : 0);
-  const outputChannels = currentStream?.outputChannels || currentQuality?.channels;
-
-  return [
-    { label: t("quality.sampleRate"), value: formatSampleRate(outputSampleRate) },
-    { label: t("quality.bitDepth"), value: formatBitDepth(outputBitDepth) },
-    { label: t("quality.bitRate"), value: formatBitRate(currentQuality?.bitRate) },
-    { label: t("quality.channels"), value: formatChannels(outputChannels) },
-  ];
+/** 当前实际加载音源的精确文件大小（未得到可靠响应时明确显示未知）。 */
+const fileSizeText = computed(() => {
+  if (!hasLoadedSource.value) return "--";
+  const bytes = getTrackFileSize(media.track);
+  return bytes ? formatFileSize(bytes) : "--";
 });
 
+/** 核心参数小卡片数据 */
+/** 四个一眼能看懂的音源指标；详细声道/码率及硬件参数继续在下方展示。 */
+const coreCards = computed(() => {
+  const current = quality.value;
+  const rate = hasLoadedSource.value
+    ? formatSampleRate(streamInfo.value?.sourceSampleRate || current?.sampleRate)
+    : "--";
+  const bits = hasLoadedSource.value
+    ? formatBitDepth(streamInfo.value?.sourceBits || current?.bitsPerSample)
+    : "--";
+  return [
+    {
+      label: t("quality.sourceProvider"),
+      value: hasLoadedSource.value ? sourceProviderText.value : "--",
+    },
+    { label: t("quality.codec"), value: codecText.value },
+    {
+      label: t("quality.sourceResolution"),
+      value: rate === "--" && bits === "--" ? "--" : rate + " / " + bits,
+    },
+    { label: t("quality.fileSize"), value: fileSizeText.value },
+  ];
+});
 /** 当前生效的物理输出设备名称 */
 const currentDeviceName = computed(() => {
   if (streamInfo.value?.deviceName) {
@@ -215,27 +226,54 @@ interface InfoSection {
   items: InfoItem[];
 }
 
-/** 分类参数列表 */
-const sections = computed<InfoSection[]>(() => [
-  {
-    title: t("quality.outputSection"),
-    items: [
-      { label: t("quality.codec"), value: codecText.value },
-      { label: t("quality.outputMode"), value: outputModeText.value },
-      { label: t("quality.resampling"), value: resamplingStatusText.value },
-      { label: t("settings.outputDevice.label"), value: currentDeviceName.value, colSpan: true },
-    ],
-  },
-  {
-    title: t("quality.dspSection"),
-    items: [
-      { label: t("equalizer.title"), value: equalizerStatusText.value },
-      { label: t("quality.tempoPitch"), value: tempoPitchStatusText.value },
-      { label: t("settings.loudnessNormalization.label"), value: loudnessNormalizationText.value },
-      { label: t("quality.limiter"), value: limiterStatusText.value },
-    ],
-  },
-]);
+/** 分类参数列表：原始音源与硬件输出严格分开展示。 */
+const sections = computed<InfoSection[]>(() => {
+  const currentQuality = quality.value;
+  const currentStream = hasLoadedSource.value ? streamInfo.value : null;
+  const sourceItems: InfoItem[] = [
+    { label: t("quality.sourceProvider"), value: sourceProviderText.value, colSpan: true },
+    { label: t("quality.tier"), value: qualityTierText.value },
+    { label: t("quality.codec"), value: codecText.value },
+    {
+      label: t("quality.sampleRate"),
+      value: formatSampleRate(currentStream?.sourceSampleRate || currentQuality?.sampleRate),
+    },
+    {
+      label: t("quality.bitDepth"),
+      value: formatBitDepth(currentStream?.sourceBits || currentQuality?.bitsPerSample),
+    },
+    { label: t("quality.bitRate"), value: formatBitRate(currentQuality?.bitRate) },
+    { label: t("quality.channels"), value: formatChannels(currentQuality?.channels, t) },
+    { label: t("quality.fileSize"), value: fileSizeText.value },
+  ];
+  const outputItems: InfoItem[] = [
+    { label: t("quality.outputMode"), value: outputModeText.value },
+    { label: t("quality.resampling"), value: resamplingStatusText.value },
+    { label: t("settings.outputDevice.label"), value: currentDeviceName.value, colSpan: true },
+  ];
+  return [
+    {
+      title: t("quality.sourceSection"),
+      items: sourceItems,
+    },
+    {
+      title: t("quality.outputSection"),
+      items: outputItems,
+    },
+    {
+      title: t("quality.dspSection"),
+      items: [
+        { label: t("equalizer.title"), value: equalizerStatusText.value },
+        { label: t("quality.tempoPitch"), value: tempoPitchStatusText.value },
+        {
+          label: t("settings.loudnessNormalization.label"),
+          value: loudnessNormalizationText.value,
+        },
+        { label: t("quality.limiter"), value: limiterStatusText.value },
+      ],
+    },
+  ];
+});
 </script>
 
 <template>

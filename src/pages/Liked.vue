@@ -1,6 +1,7 @@
 <script setup lang="ts">
 defineOptions({ name: "Liked" });
 
+import { isLanClient } from "@/lan/client";
 import type { PlaybackContext, Track } from "@shared/types/player";
 import type { ContentScope } from "@/types/collection";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
@@ -13,6 +14,7 @@ import IconLucideListChecks from "~icons/lucide/list-checks";
 import IconLucideRefreshCw from "~icons/lucide/refresh-cw";
 
 const { t } = useI18n();
+const lan = isLanClient();
 const library = useLibraryStore();
 const user = useUserStore();
 const status = useStatusStore();
@@ -140,7 +142,7 @@ const handleMoreMenu = (key: string): void => {
             </template>
             {{ t("common.playAll") }}
           </SButton>
-          <SDropdownMenu :items="moreMenuItems" align="start" @select="handleMoreMenu">
+          <SDropdownMenu v-if="!lan" :items="moreMenuItems" align="start" @select="handleMoreMenu">
             <template #trigger>
               <SButton variant="secondary" circle>
                 <template #icon>

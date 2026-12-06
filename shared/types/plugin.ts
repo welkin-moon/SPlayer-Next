@@ -33,6 +33,15 @@ export type PluginAction =
  */
 export type PluginQuality = "hi-res" | "lossless" | "hq" | "sq" | "lq";
 
+/**
+ * 在线音质档位（在插件通用 5 档基础上扩展网易云高阶音质）
+ * - jymaster：超清母带
+ * - vivid：臻品音质
+ * - sky：沉浸环绕声
+ * - jyeffect：高清臻音
+ */
+export type OnlineQualityLevel = PluginQuality | "jyeffect" | "sky" | "jymaster" | "vivid";
+
 /** 插件可声明的权限清单 */
 export const PLUGIN_GRANTS = ["network", "control", "ui", "library", "api"] as const;
 export type PluginPermissions = Partial<Record<PluginGrant, boolean>>;

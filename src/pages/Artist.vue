@@ -236,9 +236,9 @@ const albumItems = computed<CoverItem[]>(() => {
 <template>
   <div class="flex flex-col h-full">
     <!-- 头部信息 -->
-    <div v-if="artist || preview" class="shrink-0 px-5 pb-2">
+    <div v-if="artist || preview" class="artist-header shrink-0 px-5 pb-2">
       <div
-        class="flex mt-2 transition-[gap,margin] duration-300"
+        class="artist-hero flex mt-2 transition-[gap,margin] duration-300"
         :class="collapsed ? 'gap-3 mb-3' : 'gap-5 mb-4'"
       >
         <!-- 头像 -->
@@ -247,13 +247,13 @@ const albumItems = computed<CoverItem[]>(() => {
           :fallback="preview?.cover ?? artistFallback"
           :alt="artistName"
           data-cover-hero
-          class="shrink-0 rounded-full transition-[width,height] duration-300"
+          class="artist-avatar shrink-0 rounded-full transition-[width,height] duration-300"
           :class="collapsed ? 'size-20' : 'size-40'"
         />
         <!-- 信息 -->
-        <div class="flex-1 flex flex-col min-w-0 py-1">
+        <div class="artist-content flex-1 flex flex-col min-w-0 py-1">
           <div
-            class="flex flex-col transition-[gap] duration-300"
+            class="artist-heading flex flex-col transition-[gap] duration-300"
             :class="collapsed ? 'gap-0.5' : 'gap-2'"
           >
             <h1
@@ -267,7 +267,7 @@ const albumItems = computed<CoverItem[]>(() => {
               :class="collapsed ? 'grid-rows-[0fr] opacity-0' : 'grid-rows-[1fr] opacity-100'"
             >
               <div
-                class="overflow-hidden flex items-center gap-3 text-sm leading-none text-on-surface-variant/50"
+                class="overflow-hidden flex items-center gap-3 text-sm leading-none text-on-surface-variant/50 whitespace-nowrap"
               >
                 <span class="flex items-center gap-1">
                   <IconLucideListMusic class="shrink-0" />
@@ -289,24 +289,32 @@ const albumItems = computed<CoverItem[]>(() => {
             </div>
           </div>
           <!-- 操作栏 -->
-          <div class="mt-auto flex items-center justify-between gap-4">
-            <div class="flex items-center gap-3">
+          <div class="artist-actions mt-auto flex items-center justify-between gap-4">
+            <div class="artist-action-buttons flex items-center gap-3 min-w-0">
               <SButton
                 type="primary"
                 variant="secondary"
                 round
+                class="shrink-0 whitespace-nowrap"
+                :aria-label="t('common.playAll')"
+                :title="t('common.playAll')"
                 :disabled="!artist?.tracks.length || activeTab !== 'songs'"
                 @click="handlePlayAll"
               >
                 <template #icon>
                   <IconLucidePlay />
                 </template>
-                {{ t("common.playAll") }}
+                <span class="artist-button-label">{{ t("common.playAll") }}</span>
               </SButton>
               <SButton
                 v-if="canSubscribeArtist"
                 variant="secondary"
                 round
+                class="shrink-0 whitespace-nowrap"
+                :aria-label="
+                  t(isArtistSubscribed ? 'collection.unsubscribe' : 'collection.subscribe')
+                "
+                :title="t(isArtistSubscribed ? 'collection.unsubscribe' : 'collection.subscribe')"
                 :disabled="artistSubBusy"
                 @click="handleToggleSubscribe"
               >
@@ -314,7 +322,9 @@ const albumItems = computed<CoverItem[]>(() => {
                   <IconMaterialSymbolsFavoriteRounded v-if="isArtistSubscribed" />
                   <IconMaterialSymbolsFavoriteOutlineRounded v-else />
                 </template>
-                {{ t(isArtistSubscribed ? "collection.unsubscribe" : "collection.subscribe") }}
+                <span class="artist-button-label">
+                  {{ t(isArtistSubscribed ? "collection.unsubscribe" : "collection.subscribe") }}
+                </span>
               </SButton>
               <SDropdownMenu
                 :items="moreMenuItems"
@@ -323,7 +333,13 @@ const albumItems = computed<CoverItem[]>(() => {
                 @select="handleMoreMenu"
               >
                 <template #trigger>
-                  <SButton variant="secondary" circle :disabled="!artist || activeTab !== 'songs'">
+                  <SButton
+                    variant="secondary"
+                    circle
+                    class="shrink-0"
+                    :aria-label="t('common.more')"
+                    :disabled="!artist || activeTab !== 'songs'"
+                  >
                     <template #icon>
                       <IconLucideEllipsis />
                     </template>
@@ -337,7 +353,7 @@ const albumItems = computed<CoverItem[]>(() => {
               :disabled="activeTab !== 'songs'"
               clearable
               round
-              class="w-40 focus-within:w-56"
+              class="artist-search w-40 focus-within:w-56"
               data-search-input
             >
               <template #prefix>
@@ -429,3 +445,73 @@ const albumItems = computed<CoverItem[]>(() => {
     </Transition>
   </div>
 </template>
+
+<style scoped>
+/* Use the available artist-pane width, not the whole desktop/window width:
+   the sidebar and UI zoom can leave this pane narrow in a wide window. */
+.artist-header {
+  container-type: inline-size;
+}
+
+@container (max-width: 620px) {
+  .artist-hero {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: 0.75rem;
+    row-gap: 0.75rem;
+  }
+
+  .artist-avatar {
+    width: 5rem;
+    height: 5rem;
+  }
+
+  .artist-content {
+    display: contents;
+  }
+
+  .artist-heading {
+    grid-column: 2;
+    min-width: 0;
+    align-self: center;
+  }
+
+  .artist-actions {
+    grid-column: 1 / -1;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    justify-content: flex-start;
+  }
+
+  .artist-action-buttons {
+    flex: 0 0 auto;
+    gap: 0.5rem;
+  }
+
+  .artist-search {
+    flex: 1 1 8rem;
+    min-width: 7rem;
+    width: auto;
+    max-width: 11rem;
+  }
+}
+
+@container (max-width: 360px) {
+  .artist-avatar {
+    width: 4rem;
+    height: 4rem;
+  }
+
+  .artist-button-label {
+    display: none;
+  }
+
+  .artist-action-buttons {
+    gap: 0.25rem;
+  }
+
+  .artist-search {
+    max-width: none;
+  }
+}
+</style>

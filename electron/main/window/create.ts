@@ -1,15 +1,17 @@
 import { BrowserWindow, BrowserWindowConstructorOptions, nativeTheme } from "electron";
 import { join } from "path";
 import icon from "../../../public/icons/favicon.png?asset";
+import { BASE_MIN_HEIGHT, BASE_MIN_WIDTH, DEFAULT_MAIN_HEIGHT, DEFAULT_MAIN_WIDTH } from "./bounds";
 
 /**
  * 获取默认窗口配置
+ * @returns 包含基础尺寸与安全默认项的窗口配置
  */
 const getDefaultOptions = (): BrowserWindowConstructorOptions => ({
-  width: 1280,
-  height: 800,
-  minWidth: 900,
-  minHeight: 600,
+  width: DEFAULT_MAIN_WIDTH,
+  height: DEFAULT_MAIN_HEIGHT,
+  minWidth: BASE_MIN_WIDTH,
+  minHeight: BASE_MIN_HEIGHT,
   autoHideMenuBar: true,
   show: false,
   backgroundColor: nativeTheme.shouldUseDarkColors ? "#101014" : "#f6f6f6",

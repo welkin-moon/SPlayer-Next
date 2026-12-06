@@ -9,7 +9,11 @@ import { useProgressLyric } from "@/composables/useProgressLyric";
 import * as player from "@/core/player";
 import { volumeGainToPosition, volumePositionToGain } from "@/utils/volume";
 import { getValidArtists } from "@shared/utils/track";
-import { getQualityLabel, isLosslessQuality } from "@/utils/quality";
+import {
+  getHighestKnownQualityLabel,
+  getPlaybackQualityLabel,
+  isLosslessQuality,
+} from "@/utils/quality";
 import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useDownload } from "@/composables/useDownload";
 import { useTrackMenu } from "@/composables/useTrackMenu";
@@ -57,7 +61,17 @@ const goToArtist = (artist: Artist): void => {
   if (navigateToResource(artistTarget(artist))) setPlayerExpanded(false);
 };
 
-const quality = computed(() => media.detail?.quality ?? displayTrack.value?.quality);
+const quality = computed(() =>
+  status.currentSource ? (media.track?.quality ?? media.detail?.quality) : undefined,
+);
+const catalogLabel = computed(() =>
+  displayTrack.value?.source === "ytmusic"
+    ? undefined
+    : getHighestKnownQualityLabel(displayTrack.value),
+);
+const playbackQualityLabel = computed(() =>
+  getPlaybackQualityLabel(displayTrack.value?.source, quality.value, status.resolvedQualityLevel),
+);
 
 const volumePosition = computed(() => volumeGainToPosition(status.volume));
 
@@ -73,7 +87,11 @@ const {
 } = usePlaylistPicker();
 
 const { enqueue: enqueueDownload } = useDownload();
-const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(media, "track"), {
+const {
+  items: menuItems,
+  handleSelect: onMenuSelect,
+  menuOpen,
+} = useTrackMenu(toRef(media, "track"), {
   hidePlayActions: true,
   onAddToPlaylist: (track) => openPicker([track]),
   onDownload: (track, quality) => void enqueueDownload(track, { quality }),
@@ -81,7 +99,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
 </script>
 
 <template>
-  <div class="w-full flex flex-col gap-[1.6vh] text-[max(2vh,14px)]">
+  <div class="w-full flex flex-col gap-[clamp(6px,1.4vh,16px)] text-[clamp(13px,2vh,18px)]">
     <!-- 标题与歌手 -->
     <div class="flex items-center gap-3 leading-[1.25em]">
       <div class="flex-1 min-w-0">
@@ -135,6 +153,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         side="top"
         align="end"
         @select="onMenuSelect"
+        @update:open="menuOpen = $event"
       >
         <template #trigger>
           <SButton type="cover" variant="secondary" circle :size="32">
@@ -163,41 +182,56 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         <span class="text-cover/50 cursor-pointer select-none" @click="toggleTimeFormat">
           {{ timeDisplay[0] }}
         </span>
-        <span
+        <QualityInfoPopover
           v-if="quality || status.transitioning"
-          class="inline-grid place-items-center overflow-hidden px-1.5 py-0.5 rounded-[4px] text-[max(1.5vh,13px)] leading-none text-cover/80 transition-colors duration-200"
-          :class="status.transitioning ? 'cursor-default' : 'cursor-pointer bg-cover/15'"
-          @click="!status.transitioning && (status.audioInfoOpen = true)"
+          :quality="quality"
+          :track="displayTrack"
+          :disabled="status.transitioning || !quality"
+          :note="catalogLabel ? t('quality.catalogHighest', { quality: catalogLabel }) : undefined"
+          cover
+          clickable
         >
-          <span
-            class="[grid-area:1/1] flex items-center gap-1 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
-            :class="status.transitioning ? 'opacity-0 -translate-y-1' : 'opacity-100 translate-y-0'"
-            :aria-hidden="status.transitioning"
-          >
-            <template v-if="quality">
-              <IconSpLossless v-if="isLosslessQuality(quality)" class="text-[1.2em]" />
-              {{ getQualityLabel(quality) }}
-            </template>
-          </span>
-          <Transition
-            enter-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
-            leave-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
-            enter-from-class="opacity-0 translate-y-1"
-            leave-to-class="opacity-0 translate-y-1"
+          <button
+            type="button"
+            :disabled="status.transitioning"
+            class="inline-grid place-items-center overflow-hidden px-1.5 py-0.5 rounded-[4px] border-0 text-[max(1.5vh,13px)] leading-none text-cover/80 transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-cover/50"
+            :class="
+              status.transitioning ? 'cursor-default bg-transparent' : 'cursor-pointer bg-cover/15'
+            "
+            @click="!status.transitioning && (status.audioInfoOpen = true)"
           >
             <span
-              v-if="status.transitioning"
-              class="apple-transition-shine [grid-area:1/1] whitespace-nowrap"
-              role="status"
+              class="[grid-area:1/1] flex items-center gap-1 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+              :class="
+                status.transitioning ? 'opacity-0 -translate-y-1' : 'opacity-100 translate-y-0'
+              "
+              :aria-hidden="status.transitioning"
             >
-              {{
-                status.transitionMode === "automix"
-                  ? t("player.automixing")
-                  : t("player.transitioning")
-              }}
+              <template v-if="quality">
+                <IconSpLossless v-if="isLosslessQuality(quality)" class="text-[1.2em]" />
+                {{ playbackQualityLabel }}
+              </template>
             </span>
-          </Transition>
-        </span>
+            <Transition
+              enter-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+              leave-active-class="transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none"
+              enter-from-class="opacity-0 translate-y-1"
+              leave-to-class="opacity-0 translate-y-1"
+            >
+              <span
+                v-if="status.transitioning"
+                class="apple-transition-shine [grid-area:1/1] whitespace-nowrap"
+                role="status"
+              >
+                {{
+                  status.transitionMode === "automix"
+                    ? t("player.automixing")
+                    : t("player.transitioning")
+                }}
+              </span>
+            </Transition>
+          </button>
+        </QualityInfoPopover>
         <span v-else />
         <span class="text-right text-cover/50 cursor-pointer select-none" @click="toggleTimeFormat">
           {{ timeDisplay[1] }}
@@ -220,13 +254,13 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
               : player.toggleShuffleMode()
         "
       >
-        <IconLucideHeartOff v-if="fmMode" class="size-[clamp(18px,2.4vh,30px)]" />
-        <IconSpHeartMode v-else-if="heartMode" class="size-[clamp(18px,2.4vh,30px)]" />
+        <IconLucideHeartOff v-if="fmMode" class="size-[clamp(16px,2.4vh,30px)]" />
+        <IconSpHeartMode v-else-if="heartMode" class="size-[clamp(16px,2.4vh,30px)]" />
         <IconSpAmShuffleActive
           v-else-if="shuffleMode === 'on'"
-          class="size-[clamp(26px,4vh,48px)]"
+          class="size-[clamp(18px,4vh,48px)]"
         />
-        <IconSpAmShuffle v-else class="size-[clamp(26px,4vh,48px)]" />
+        <IconSpAmShuffle v-else class="size-[clamp(18px,4vh,48px)]" />
       </SButton>
       <SButton
         type="cover"
@@ -237,7 +271,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         :disabled="!hasTrack || fmMode"
         @click="player.prevTrack()"
       >
-        <IconSpAmRewind class="size-[clamp(40px,6.4vh,80px)]" />
+        <IconSpAmRewind class="size-[clamp(24px,6.4vh,80px)]" />
       </SButton>
       <SButton
         type="cover"
@@ -248,8 +282,8 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         :disabled="!hasTrack && !isLoading"
         @click="player.togglePlay()"
       >
-        <SLoading v-if="isLoading" class="size-[clamp(28px,4.4vh,56px)]" />
-        <SIconSwap v-else :active="isPlaying" class="size-[clamp(28px,4.4vh,56px)]">
+        <SLoading v-if="isLoading" class="size-[clamp(20px,4.4vh,56px)]" />
+        <SIconSwap v-else :active="isPlaying" class="size-[clamp(20px,4.4vh,56px)]">
           <template #on><IconSpAmPause /></template>
           <template #off><IconSpAmPlay /></template>
         </SIconSwap>
@@ -263,7 +297,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         :disabled="!hasTrack"
         @click="player.nextTrack()"
       >
-        <IconSpAmForward class="size-[clamp(40px,6.4vh,80px)]" />
+        <IconSpAmForward class="size-[clamp(24px,6.4vh,80px)]" />
       </SButton>
       <SButton
         type="cover"
@@ -274,14 +308,14 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         :disabled="fmMode"
         @click="player.cycleRepeatMode()"
       >
-        <IconLucideInfinity v-if="fmMode" class="size-[clamp(18px,2.4vh,30px)]" />
-        <IconSpAmRepeatOne v-else-if="repeatMode === 'one'" class="size-[clamp(26px,4vh,48px)]" />
-        <IconSpAmRepeatActive v-else class="size-[clamp(26px,4vh,48px)]" />
+        <IconLucideInfinity v-if="fmMode" class="size-[clamp(16px,2.4vh,30px)]" />
+        <IconSpAmRepeatOne v-else-if="repeatMode === 'one'" class="size-[clamp(18px,4vh,48px)]" />
+        <IconSpAmRepeatActive v-else class="size-[clamp(18px,4vh,48px)]" />
       </SButton>
     </div>
     <!-- 音量 -->
     <div class="flex items-center gap-1 text-cover/50">
-      <IconSpAmSpeaker class="shrink-0 w-8 h-10" />
+      <IconSpAmSpeaker class="shrink-0 w-6 h-8 sm:w-8 sm:h-10" />
       <SSlider
         :model-value="volumePosition"
         :min="0"
@@ -294,7 +328,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
         class="flex-1"
         @change="player.setVolume(volumePositionToGain($event))"
       />
-      <IconSpAmSpeakerMax class="shrink-0 w-[43px] h-10" />
+      <IconSpAmSpeakerMax class="shrink-0 w-8 h-8 sm:w-[43px] sm:h-10" />
     </div>
   </div>
   <PlaylistPickerDialog v-model:open="pickerOpen" :mode="pickerMode" :tracks="pickerTracks" />

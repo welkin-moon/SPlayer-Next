@@ -10,6 +10,8 @@ import { app } from "electron";
 import { store } from "@main/store";
 import { getSongCacheDir } from "@main/utils/config";
 import { songCacheLog } from "@main/utils/logger";
+import { acquireYTMusicTransfer } from "@main/apis/ytmusic/core/transfer";
+import { fetchTrustedYTMusicStreamAutoFallback } from "@main/apis/ytmusic/core/streamProxy";
 import type { TrackSource } from "@shared/types/player";
 import {
   clearAll as dbClearAll,
@@ -256,8 +258,13 @@ const runDownload = async (
   const filename = filenameFor(cacheKey);
   const finalPath = absPath(filename);
   const partPath = `${finalPath}.part`;
+  let release: (() => void) | undefined;
 
   try {
+    if (source === "ytmusic") {
+      const videoId = cacheKey.split(":")[2] ?? cacheKey;
+      release = await acquireYTMusicTransfer(videoId, controller.signal);
+    }
     await fsp.mkdir(cacheDir, { recursive: true });
     if (source === "streaming") {
       const identity = parseStreamingSource(streamUrl);
@@ -271,7 +278,10 @@ const runDownload = async (
         )
       ).url;
     }
-    const response = await fetch(streamUrl, { signal: controller.signal });
+    const response =
+      source === "ytmusic"
+        ? await fetchTrustedYTMusicStreamAutoFallback(streamUrl, { signal: controller.signal })
+        : await fetch(streamUrl, { signal: controller.signal });
     if (!response.ok || !response.body) {
       songCacheLog.warn(`[fetch] fail key=${cacheKey} status=${response.status}`);
       return null;
@@ -335,6 +345,8 @@ const runDownload = async (
       songCacheLog.error(`[fetch] error key=${cacheKey}`, err);
     }
     return null;
+  } finally {
+    release?.();
   }
 };
 
@@ -353,18 +365,89 @@ export const reloadDir = (): void => {
   cacheDir = getSongCacheDir();
 };
 
-/** 查询命中；命中则更新 last_used_at 并返回本地绝对路径 */
-export const lookup = async (cacheKey: string): Promise<string | null> => {
+/** 歌曲缓存命中条目 */
+export interface SongCacheEntry {
+  /** 本地缓存文件绝对路径 */
+  path: string;
+  /** 缓存写入时记录的 MIME 类型 */
+  mime: string | null;
+  /** 缓存文件字节大小 */
+  size: number;
+}
+
+/**
+ * 查询歌曲缓存命中详情，命中时更新最近访问时间
+ * @param cacheKey - 缓存键
+ * @returns 有效且非空的缓存条目，未命中返回 null
+ */
+export const lookupEntry = async (cacheKey: string): Promise<SongCacheEntry | null> => {
   if (!isCacheEnabled()) return null;
   const row = findByKey(cacheKey);
   if (!row) return null;
   const full = absPath(row.filename);
-  if (!fs.existsSync(full)) {
+  try {
+    const stat = await fsp.stat(full);
+    if (!stat.isFile() || stat.size === 0) {
+      deleteByKey(cacheKey);
+      await fsp.unlink(full).catch(() => {});
+      return null;
+    }
+    touchLastUsed(cacheKey, Date.now());
+    return { path: full, mime: row.mime, size: stat.size };
+  } catch {
     deleteByKey(cacheKey);
     return null;
   }
-  touchLastUsed(cacheKey, Date.now());
-  return full;
+};
+
+/**
+ * 查询缓存命中路径，命中则更新最近访问时间
+ * @param cacheKey - 缓存键
+ * @returns 本地绝对路径，未命中返回 null
+ */
+export const lookup = async (cacheKey: string): Promise<string | null> => {
+  const entry = await lookupEntry(cacheKey);
+  return entry?.path ?? null;
+};
+
+/**
+ * 等待同键进行中的播放缓存下载完成，避免下载服务重复发起相同音频请求
+ * @param cacheKey - 缓存键
+ * @param signal - 可选的等待取消信号
+ * @returns 缓存完成后可用的条目；无进行中任务、失败或等待被取消时返回 null
+ */
+export const waitForInFlight = async (
+  cacheKey: string,
+  signal?: AbortSignal,
+): Promise<SongCacheEntry | null> => {
+  if (!isCacheEnabled() || signal?.aborted) return null;
+  const existing = inFlight.get(cacheKey);
+  if (!existing) return null;
+
+  const owner = `download:${crypto.randomUUID()}`;
+  existing.owners.add(owner);
+
+  let onAbort: (() => void) | undefined;
+  try {
+    const completedPath = await new Promise<string | null>((resolve) => {
+      if (signal) {
+        onAbort = (): void => resolve(null);
+        if (signal.aborted) {
+          resolve(null);
+          return;
+        }
+        signal.addEventListener("abort", onAbort, { once: true });
+      }
+      existing.promise.then(resolve, () => resolve(null));
+    });
+    if (!completedPath || signal?.aborted) return null;
+    return await lookupEntry(cacheKey);
+  } finally {
+    if (signal && onAbort) signal.removeEventListener("abort", onAbort);
+    if (existing.owners.delete(owner) && existing.owners.size === 0) {
+      existing.controller.abort();
+    }
+  }
 };
 
 /**

@@ -4,10 +4,39 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { getDeviceSession, saveDeviceSession } from "@main/database/sessions";
 import { getQQMusicCookies, getQQMusicUin, refreshQMCredential } from "../core/request";
 import { sessionToCookieHeader } from "../core/credential";
 import { coreLog } from "@main/utils/logger";
 import type { QMModule } from "../core/types";
+
+let cachedGuid = "";
+let guidHydrated = false;
+
+/**
+ * 获取当前安装的持久化 QQ 音乐设备 guid，避免每次解析随机变更触发 vkey 403 或多设备冲突
+ * @returns 32 位无连字符十六进制 guid
+ */
+export const getQQMusicGuid = (): string => {
+  if (guidHydrated && cachedGuid) return cachedGuid;
+  try {
+    const current = getDeviceSession("qqmusic");
+    const stored = current.guid?.trim();
+    if (stored) {
+      cachedGuid = stored;
+      guidHydrated = true;
+      return cachedGuid;
+    }
+    const next = cachedGuid || randomUUID().replace(/-/g, "");
+    saveDeviceSession("qqmusic", { ...current, guid: next });
+    cachedGuid = next;
+    guidHydrated = true;
+    return cachedGuid;
+  } catch {
+    if (!cachedGuid) cachedGuid = randomUUID().replace(/-/g, "");
+    return cachedGuid;
+  }
+};
 
 interface QualityCandidate {
   prefix: string;
@@ -81,7 +110,7 @@ const songUrl: QMModule = async (params) => {
     const musickey = cookies.qm_keyst || cookies.qqmusic_key || "";
     const cookieStr = sessionToCookieHeader(cookies);
     const gtk = hash33(musickey, 5381);
-    const guid = randomUUID().replace(/-/g, "");
+    const guid = getQQMusicGuid();
 
     const body = {
       comm: {

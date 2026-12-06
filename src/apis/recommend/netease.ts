@@ -2,13 +2,14 @@ import type { Track } from "@shared/types/player";
 import type { CoverItem } from "@/types/artist";
 import type { NeteaseSong, PersonalFmOptions } from "@shared/types/platform/netease";
 import { netease as neteaseApi } from "@/apis/netease";
+import { withVerifiedNeteaseMaster } from "@/apis/song/neteaseMaster";
 import { songsToTracks, withPicSize, toPlaylist, toArtist, toAlbum } from "@/utils/format/netease";
 import { playlistToCoverItem, artistToCoverItem, albumToCoverItem } from "@/utils/format/coverItem";
 
 /** 每日推荐歌曲（每日 30 首，需登录） */
 export const fetchDailySongs = async (): Promise<Track[]> => {
   const body = await neteaseApi.recommend_songs({ timestamp: Date.now() });
-  return songsToTracks(body?.data?.dailySongs);
+  return withVerifiedNeteaseMaster(songsToTracks(body?.data?.dailySongs));
 };
 
 /**
@@ -22,7 +23,7 @@ export const fetchHeartModeList = async (seedId: string, playlistId: string): Pr
     id: seedId,
     pid: playlistId,
   });
-  return songsToTracks((body?.data ?? []).map((item) => item.songInfo));
+  return withVerifiedNeteaseMaster(songsToTracks((body?.data ?? []).map((item) => item.songInfo)));
 };
 
 /**

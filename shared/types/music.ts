@@ -1,5 +1,25 @@
+import type { TransitionMode } from "./automix";
 import type { Platform } from "./platform";
-import type { Track, PlayerState, RepeatMode, ShuffleMode } from "./player";
+import type { Track, PlayerState, RepeatMode, ShuffleMode, TransitionPreference } from "./player";
+import type { OnlineQualityLevel } from "./plugin";
+
+/** 渲染端全屏播放器布局 */
+export type RendererPlayerLayout = "classic" | "fullCover" | "fullLyric" | "apple";
+
+/** 渲染端持有并开放给外部控制的播放配置子集 */
+export interface RendererPlaybackSettings {
+  songLevel: OnlineQualityLevel;
+  allowTrialPlay: boolean;
+  preloadNextTrack: boolean;
+  transitionMode: TransitionMode;
+  transitionPreference: TransitionPreference;
+  pauseOnDeviceSwitch: boolean;
+  rememberDeviceVolume: boolean;
+  layout: RendererPlayerLayout;
+}
+
+/** 渲染端播放配置局部更新载荷 */
+export type RendererPlaybackSettingsPatch = Partial<RendererPlaybackSettings>;
 
 export interface PlaybackStatusSnapshot {
   state: PlayerState;

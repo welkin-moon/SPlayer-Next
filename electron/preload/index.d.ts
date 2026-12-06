@@ -1,3 +1,4 @@
+import type { LanInterface, LanStatus } from "@shared/types/lan";
 import { ElectronAPI } from "@electron-toolkit/preload";
 import { MotionCoverSource, PlayerApi, Track, TrackSource } from "@shared/types/player";
 import {
@@ -17,6 +18,7 @@ import { DownloadApi } from "@shared/types/download";
 import {
   WindowApi,
   DesktopLyricApi,
+  DesktopWidgetApi,
   DynamicIslandApi,
   TaskbarLyricApi,
 } from "@shared/types/window";
@@ -38,6 +40,13 @@ declare global {
   interface Window {
     electron: ElectronAPI;
     api: {
+      lan: {
+        respondFavorites: (requestId: string, ids: string[]) => void;
+        listInterfaces: () => Promise<LanInterface[]>;
+        status: () => Promise<LanStatus | null>;
+        start: (address: string, port?: number, password?: string) => Promise<LanStatus>;
+        stop: () => Promise<void>;
+      };
       config: ConfigApi;
       player: PlayerApi;
       automix: AutoMixApi;
@@ -68,6 +77,7 @@ declare global {
         ) => Promise<{ success: boolean; path?: string; canceled?: boolean; error?: string }>;
         relaunch: () => Promise<void>;
         testNetworkProxy: () => Promise<boolean>;
+        testYTMusicProxy: () => Promise<boolean>;
         onProtocolUrl: (callback: (url: string) => void) => () => void;
         consumePendingProtocolUrl: () => Promise<string | null>;
         onOpenFiles: (callback: (files: string[]) => void) => () => void;
@@ -78,6 +88,7 @@ declare global {
       playlist: PlaylistApi;
       window: WindowApi;
       desktopLyric: DesktopLyricApi;
+      desktopWidget: DesktopWidgetApi;
       dynamicIsland: DynamicIslandApi;
       taskbarLyric: TaskbarLyricApi;
       nowPlaying: NowPlayingApi;
@@ -92,6 +103,7 @@ declare global {
         resolve: (track: Track, source: MotionCoverSource) => Promise<string | null>;
       };
       theme: {
+        readBackgroundHtml: (url: string) => Promise<string | null>;
         pickBackgroundImage: () => Promise<string | null>;
         clearBackgroundImages: () => Promise<void>;
       };

@@ -41,6 +41,13 @@ const LX_TO_HOST_QUALITY: Record<string, PluginQuality> = {
   flac24bit: "hi-res",
   hires: "hi-res",
   "hi-res": "hi-res",
+  jyeffect: "hi-res",
+  sky: "hi-res",
+  vivid: "hi-res",
+  jymaster: "hi-res",
+  master: "hi-res",
+  dolby: "hi-res",
+  atmos: "hi-res",
 };
 
 const HOST_TO_LX_QUALITY: Record<PluginQuality, string> = {

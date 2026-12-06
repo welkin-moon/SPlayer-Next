@@ -99,11 +99,17 @@ fn container_candidates(valid_bits: u16) -> Vec<u16> {
     }
 }
 
-/// 采样率候选：音源原始值优先，回退设备常见的离散值
+/// 生成独占模式的采样率候选，优先探测原始采样率，每个值只探测一次
+/// @param source_rate - 音源的原始采样率，单位 Hz
+/// @returns 按探测顺序排列的采样率
 fn sample_rate_candidates(source_rate: u32) -> Vec<u32> {
-    let mut rates = vec![source_rate, 48_000, 44_100, 96_000, 192_000];
-    rates.dedup();
-    rates
+    std::iter::once(source_rate)
+        .chain(
+            [48_000, 44_100, 96_000, 192_000]
+                .into_iter()
+                .filter(|&rate| rate != source_rate),
+        )
+        .collect()
 }
 
 /// 独占模式格式协商：逐个尝试候选组合，返回首个被设备接受的格式。

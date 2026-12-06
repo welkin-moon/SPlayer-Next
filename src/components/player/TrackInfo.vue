@@ -49,58 +49,57 @@ const isArtistLinkable = (artist: Artist): boolean => {
       </div>
     </div>
     <!-- 歌曲信息 -->
-    <Transition name="slide-left" mode="out-in">
-      <div v-if="media.track" :key="media.track.id" class="min-w-0 flex-1">
-        <div class="flex items-center gap-1 min-w-0">
-          <SMarquee
-            fit
-            class="min-w-0"
-            :class="
-              compact ? 'font-medium text-sm leading-tight' : 'font-bold text-base leading-snug'
-            "
-          >
-            {{ media.track.title }}
-          </SMarquee>
-          <IconSpExplicit
-            v-if="media.track.explicit && !settings.preset.hideExplicitTag"
-            :aria-label="$t('songList.explicitTagLabel')"
-            class="shrink-0 text-on-surface-variant/55"
-            :class="compact ? 'size-3.5' : 'size-4'"
-          />
-          <slot name="title-trailing" />
-        </div>
-        <PlayerBarLyric :compact="compact">
-          <div
-            key="artist"
-            class="text-on-surface-variant truncate"
-            :class="compact ? 'text-xs leading-tight mt-0.5' : 'text-sm mt-1'"
-          >
-            <template v-if="artists.length">
-              <template v-for="(artist, i) in artists" :key="artist.id ?? i">
-                <span
-                  :class="
-                    isArtistLinkable(artist)
-                      ? 'cursor-pointer transition-opacity hover:opacity-70'
-                      : ''
-                  "
-                  @click.stop="
-                    isArtistLinkable(artist) &&
-                    navigateToArtist(artist.name, {
-                      source: media.track?.source,
-                      artistId: artist.id,
-                      serverId: media.track?.serverId,
-                    })
-                  "
-                >
-                  {{ artist.name }}
-                </span>
-                <span v-if="i < artists.length - 1" class="mx-0.5 opacity-50">/</span>
-              </template>
-            </template>
-            <span v-else class="opacity-50">{{ $t("playlist.unknownArtist") }}</span>
-          </div>
-        </PlayerBarLyric>
+    <!-- 避免 Electron 后台节流时 out-in 的离场事件丢失，旧标题卡住不更新 -->
+    <div v-if="media.track" :key="media.track.id" class="min-w-0 flex-1">
+      <div class="flex items-center gap-1 min-w-0">
+        <SMarquee
+          fit
+          class="min-w-0"
+          :class="
+            compact ? 'font-medium text-sm leading-tight' : 'font-bold text-base leading-snug'
+          "
+        >
+          {{ media.track.title }}
+        </SMarquee>
+        <IconSpExplicit
+          v-if="media.track.explicit && !settings.preset.hideExplicitTag"
+          :aria-label="$t('songList.explicitTagLabel')"
+          class="shrink-0 text-on-surface-variant/55"
+          :class="compact ? 'size-3.5' : 'size-4'"
+        />
+        <slot name="title-trailing" />
       </div>
-    </Transition>
+      <PlayerBarLyric :compact="compact">
+        <div
+          key="artist"
+          class="text-on-surface-variant truncate"
+          :class="compact ? 'text-xs leading-tight mt-0.5' : 'text-sm mt-1'"
+        >
+          <template v-if="artists.length">
+            <template v-for="(artist, i) in artists" :key="artist.id ?? i">
+              <span
+                :class="
+                  isArtistLinkable(artist)
+                    ? 'cursor-pointer transition-opacity hover:opacity-70'
+                    : ''
+                "
+                @click.stop="
+                  isArtistLinkable(artist) &&
+                  navigateToArtist(artist.name, {
+                    source: media.track?.source,
+                    artistId: artist.id,
+                    serverId: media.track?.serverId,
+                  })
+                "
+              >
+                {{ artist.name }}
+              </span>
+              <span v-if="i < artists.length - 1" class="mx-0.5 opacity-50">/</span>
+            </template>
+          </template>
+          <span v-else class="opacity-50">{{ $t("playlist.unknownArtist") }}</span>
+        </div>
+      </PlayerBarLyric>
+    </div>
   </div>
 </template>

@@ -1,25 +1,23 @@
 import type { Track } from "@shared/types/player";
 import { ErrorCode } from "@shared/types/errors";
-import { getQualityLevel, type QualityLevel } from "@/utils/quality";
+import { ONLINE_QUALITY_LEVELS, toPluginQuality, type QualityLevel } from "@/utils/quality";
 import { kugouCall } from "@/apis/kugou";
 
 export type KugouPlayUrlResult =
-  { available: true; url: string; isTrial: boolean } | { available: false; errorCode: ErrorCode };
+  | { available: true; url: string; isTrial: boolean; level?: QualityLevel; format?: string }
+  | { available: false; errorCode: ErrorCode };
 
 interface SongUrlResponse {
   code: number;
-  data?: { url?: string };
+  data?: { url?: string; level?: string; format?: string };
 }
 
-const QUALITY_ORDER: QualityLevel[] = ["lq", "sq", "hq", "lossless", "hi-res"];
-
-const clampQuality = (requested: QualityLevel, track: Track): QualityLevel => {
-  const available = getQualityLevel(track.quality);
-  return QUALITY_ORDER[
-    Math.min(QUALITY_ORDER.indexOf(requested), QUALITY_ORDER.indexOf(available))
-  ];
-};
-
+/**
+ * 解析 KG 单曲的播放 URL；将音质映射到通用 5 档后交由主进程模块处理实际可用档位与降级
+ * @param track - 待解析曲目
+ * @param level - 音质偏好
+ * @returns 播放地址或失败原因
+ */
 export const resolveKugouUrl = async (
   track: Track,
   level: QualityLevel,
@@ -29,10 +27,16 @@ export const resolveKugouUrl = async (
       hash: track.id,
       audioId: track.extId,
       albumId: track.album?.id,
-      level: clampQuality(level, track),
+      level: toPluginQuality(level),
     });
     if (result.code === 200 && result.data?.url) {
-      return { available: true, url: result.data.url, isTrial: false };
+      return {
+        available: true,
+        url: result.data.url,
+        isTrial: false,
+        level: ONLINE_QUALITY_LEVELS.find((level) => level === result.data?.level),
+        format: result.data.format,
+      };
     }
   } catch (error) {
     console.warn("[kugou] resolve URL failed:", error);

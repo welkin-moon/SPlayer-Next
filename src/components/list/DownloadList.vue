@@ -241,7 +241,11 @@ defineExpose({ playAll });
                 {{ percent(item) }}%
               </span>
             </div>
-            <span v-else class="text-sm text-on-surface-variant/60">
+            <span
+              v-else
+              class="text-sm text-on-surface-variant/60"
+              :title="item.errorCode ? t(`errors.${item.errorCode}`) : undefined"
+            >
               {{ t(STATUS_KEY[item.status]) }}
             </span>
           </div>

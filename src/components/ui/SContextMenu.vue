@@ -17,6 +17,7 @@ const props = withDefaults(
 /** 选择菜单项事件 */
 const emit = defineEmits<{
   select: [key: string];
+  "update:open": [open: boolean];
 }>();
 
 const { zIndex, onOpenChange } = usePopupZIndex();
@@ -41,7 +42,7 @@ const handleSelect = (item: DropdownMenuItem): void => {
 
 /** 内容区域样式 */
 const contentClass =
-  "min-w-32 max-w-52 rounded-lg bg-surface-bright shadow-lg p-1 text-sm data-[state=open]:animate-popover-in data-[state=closed]:animate-popover-out";
+  "min-w-32 rounded-lg bg-surface-bright shadow-lg p-1 text-sm data-[state=open]:animate-popover-in data-[state=closed]:animate-popover-out";
 
 /** 菜单项样式 */
 const menuItemClass =
@@ -49,7 +50,12 @@ const menuItemClass =
 </script>
 
 <template>
-  <ContextMenuRoot @update:open="onOpenChange">
+  <ContextMenuRoot
+    @update:open="
+      onOpenChange($event);
+      emit('update:open', $event);
+    "
+  >
     <ContextMenuTrigger as="div" class="contents">
       <slot />
     </ContextMenuTrigger>
@@ -60,7 +66,7 @@ const menuItemClass =
         :avoid-collisions="true"
         :collision-padding="12"
         :style="{ zIndex }"
-        :class="contentClass"
+        :class="[contentClass, 'max-w-52']"
       >
         <slot name="header" />
         <SDivider v-if="$slots.header" class="mx-1.5 my-0.5" />
@@ -79,8 +85,25 @@ const menuItemClass =
                 :avoid-collisions="true"
                 :collision-padding="12"
                 :style="{ zIndex }"
-                :class="[contentClass, 'max-h-60 overflow-y-auto']"
+                :class="[
+                  contentClass,
+                  'max-h-72 max-w-[min(22rem,calc(100vw_-_24px))] overflow-y-auto',
+                  item.submenuNote && 'min-w-64',
+                ]"
               >
+                <div
+                  v-if="item.submenuNote || item.submenuPlayback"
+                  class="w-0 min-w-full px-2 py-1.5 text-xs leading-snug text-on-surface-variant"
+                >
+                  <div v-if="item.submenuNote">{{ item.submenuNote }}</div>
+                  <div
+                    v-if="item.submenuPlayback"
+                    class="mt-0.5 flex items-start gap-1.5 tabular-nums"
+                  >
+                    <IconLucideVolume2 class="size-3.5 shrink-0" aria-hidden="true" />
+                    <span>{{ $t("quality.actualPlayback") }} · {{ item.submenuPlayback }}</span>
+                  </div>
+                </div>
                 <template v-for="(child, childIndex) in item.children" :key="child.key">
                   <SDivider v-if="child.separator && childIndex > 0" class="mx-1.5 my-0.5" />
                   <ContextMenuItem
@@ -94,7 +117,35 @@ const menuItemClass =
                       v-if="child.icon"
                       class="size-3.5 opacity-60 shrink-0"
                     />
-                    <span>{{ child.label }}</span>
+                    <span class="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span>{{ child.label }}</span>
+                      <span v-if="child.badges?.length" class="flex flex-wrap gap-x-2 gap-y-0.5">
+                        <span
+                          v-for="badge in child.badges"
+                          :key="badge"
+                          class="inline-flex items-center gap-0.5 whitespace-nowrap text-[11px] leading-tight opacity-80"
+                        >
+                          <IconLucideVolume2
+                            v-if="badge === 'playing'"
+                            class="size-3"
+                            aria-hidden="true"
+                          />
+                          <IconLucideDownload
+                            v-else-if="badge === 'downloaded'"
+                            class="size-3"
+                            aria-hidden="true"
+                          />
+                          <IconLucideDatabase v-else class="size-3" aria-hidden="true" />
+                          {{ $t("quality.badge." + badge) }}
+                        </span>
+                      </span>
+                      <span v-if="child.details" class="text-xs opacity-70">
+                        {{ child.details }}
+                      </span>
+                    </span>
+                    <span v-if="child.hint" class="shrink-0 text-xs opacity-70 tabular-nums">
+                      {{ child.hint }}
+                    </span>
                   </ContextMenuItem>
                 </template>
               </ContextMenuSubContent>

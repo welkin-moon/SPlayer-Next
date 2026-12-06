@@ -7,6 +7,7 @@ import {
   setQQMusicCookie,
 } from "./qqmusic";
 import { fetchKugouLoginStatus, kugouQrLoginAdapter, logoutKugou, setKugouCookie } from "./kugou";
+import { fetchYTMusicLoginStatus, logoutYTMusic, setYTMusicCookie } from "./ytmusic";
 
 export type QrLoginState = "expired" | "waiting" | "scanned" | "success";
 
@@ -32,6 +33,8 @@ export interface PlatformAccountAdapter {
   logout: () => Promise<void>;
   openWebLogin?: () => Promise<boolean>;
   setCookie?: (cookie: string) => Promise<boolean>;
+  /** Cookie 登录弹窗中展示的额外指引文案 i18n 键 */
+  cookieHintKey?: string;
   qrLogin?: QrLoginAdapter;
   qrLoginOptions?: QrLoginOption[];
 }
@@ -64,6 +67,14 @@ const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
     logout: logoutKugou,
     setCookie: setKugouCookie,
     qrLogin: kugouQrLoginAdapter,
+  },
+  ytmusic: {
+    displayName: "YTM",
+    userIdLabel: "Handle",
+    fetchProfile: fetchYTMusicLoginStatus,
+    logout: logoutYTMusic,
+    setCookie: setYTMusicCookie,
+    cookieHintKey: "settings.platformLogin.ytmusicCookieHint",
   },
 };
 

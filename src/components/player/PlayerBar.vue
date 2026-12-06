@@ -40,7 +40,11 @@ const {
 
 /** 歌曲菜单 */
 const { enqueue: enqueueDownload } = useDownload();
-const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(media, "track"), {
+const {
+  items: menuItems,
+  handleSelect: onMenuSelect,
+  menuOpen,
+} = useTrackMenu(toRef(media, "track"), {
   hidePlayActions: true,
   onAddToPlaylist: (track) => openPicker([track]),
   onDownload: (track, quality) => void enqueueDownload(track, { quality }),
@@ -49,7 +53,10 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
 
 <template>
   <!-- 浮动模式与窄窗口紧凑布局 -->
-  <div v-if="useCompactLayout" class="relative flex items-center h-full px-4 gap-4 min-w-0">
+  <div
+    v-if="useCompactLayout"
+    class="relative flex items-center h-full px-2.5 sm:px-4 gap-2 sm:gap-4 min-w-0"
+  >
     <PlayerControls compact />
     <div class="flex flex-col flex-1 min-w-0 gap-1 pt-2 pb-1">
       <div class="flex items-center gap-2 min-w-0">
@@ -80,6 +87,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
                 side="top"
                 align="start"
                 @select="onMenuSelect"
+                @update:open="menuOpen = $event"
               >
                 <template #trigger>
                   <SButton
@@ -166,6 +174,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
               side="top"
               align="start"
               @select="onMenuSelect"
+              @update:open="menuOpen = $event"
             >
               <template #trigger>
                 <SButton

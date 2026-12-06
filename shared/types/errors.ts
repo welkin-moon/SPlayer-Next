@@ -30,6 +30,7 @@ export enum ErrorCode {
 
   // 在线源相关
   /** 无法获取播放地址（API + 插件都失败） */
+  QUALITY_UNAVAILABLE = "QUALITY_UNAVAILABLE",
   URL_RESOLVE_FAILED = "URL_RESOLVE_FAILED",
   /** 已解析的临时地址需要更新 */
   MEDIA_URL_EXPIRED = "MEDIA_URL_EXPIRED",
@@ -45,6 +46,11 @@ export enum ErrorCode {
   NETEASE_TRIAL_DISABLED = "NETEASE_TRIAL_DISABLED",
   /** 在线歌曲暂无可用官方音源 */
   NETEASE_UNAVAILABLE = "NETEASE_UNAVAILABLE",
+
+  /** YouTube Music 明确报告账号同时播放限制 */
+  YTMUSIC_STREAM_LIMIT = "YTMUSIC_STREAM_LIMIT",
+  /** 下载需要启用播放地址下载模式 */
+  YTMUSIC_DOWNLOAD_DISABLED = "YTMUSIC_DOWNLOAD_DISABLED",
 
   // 标签编辑相关
   /** 读取文件标签失败 */

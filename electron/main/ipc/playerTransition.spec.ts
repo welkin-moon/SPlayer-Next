@@ -50,6 +50,9 @@ vi.mock("@main/services/engine", () => {
     resetPlayer: () => mocks.reset.forEach((callback) => callback()),
   };
 });
+vi.mock("@main/apis/ytmusic/core/streamProxy", () => ({
+  createYTMusicStreamRelayUrl: vi.fn(async (url: string) => url),
+}));
 vi.mock("@main/services/playerControl", () => ({
   playerControl: { syncQueueIndex: vi.fn() },
 }));

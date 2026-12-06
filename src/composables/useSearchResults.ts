@@ -1,4 +1,5 @@
 import type { Ref } from "vue";
+import { getTrackUniqueKey } from "@/utils/trackIdentity";
 import { useDataStore } from "@/stores/data";
 import { getSearchSuggest, type SuggestData, type SuggestSimpleItem } from "@/apis/search/suggest";
 import { songsByIds as getNeteaseSongsByIds } from "@/apis/song/netease";
@@ -38,32 +39,39 @@ export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
   const recentTracks = shallowRef<Track[]>([]);
   const repeatTracks = shallowRef<Track[]>([]);
 
-  const loadSuggest = useDebounceFn(async (word: string) => {
+  const loadSuggest = useDebounceFn(async (word: string, signal: AbortSignal) => {
+    if (signal.aborted) return;
     try {
-      suggest.value = await getSearchSuggest(word);
+      const result = await getSearchSuggest(word);
+      if (!signal.aborted) suggest.value = result;
     } catch (err) {
-      console.warn("[NavSearch] suggest failed:", err);
+      if (!signal.aborted) console.warn("[NavSearch] suggest failed:", err);
     }
   }, 300);
 
-  const loadLocal = useDebounceFn(async (word: string) => {
+  const loadLocal = useDebounceFn(async (word: string, signal: AbortSignal) => {
+    if (signal.aborted) return;
     try {
       const res = await window.api.library.quickSearch(word);
-      // 输入已变化则丢弃过期结果
-      if (word !== keyword.value) return;
-      localResult.value = res.success && res.data ? res.data : EMPTY_LOCAL;
+      if (!signal.aborted) localResult.value = res.success && res.data ? res.data : EMPTY_LOCAL;
     } catch (err) {
-      console.warn("[NavSearch] local search failed:", err);
+      if (!signal.aborted) console.warn("[NavSearch] local search failed:", err);
     }
   }, 150);
 
-  watch(keyword, (word) => {
-    suggest.value = EMPTY_SUGGEST;
-    localResult.value = EMPTY_LOCAL;
-    if (!word || word.startsWith("/")) return;
-    loadSuggest(word);
-    loadLocal(word);
-  });
+  watch(
+    keyword,
+    (word, _previous, onCleanup) => {
+      suggest.value = EMPTY_SUGGEST;
+      localResult.value = EMPTY_LOCAL;
+      if (!word || word.startsWith("/")) return;
+      const controller = new AbortController();
+      onCleanup(() => controller.abort());
+      loadSuggest(word, controller.signal);
+      loadLocal(word, controller.signal);
+    },
+    { flush: "sync" },
+  );
 
   /** 拉取最近播放与反复聆听，反复聆听排除已在最近播放中的曲目 */
   const loadPlayedTracks = async (): Promise<void> => {
@@ -141,7 +149,7 @@ export const useSearchResults = (keyword: Ref<string>, close: () => void) => {
    * @returns 结果项
    */
   const toTrackItem = (track: Track, idPrefix: string, local: boolean): SearchCommandItem => ({
-    id: `${idPrefix}-${track.id}`,
+    id: `${idPrefix}-${getTrackUniqueKey(track)}`,
     label: track.title,
     subtitle:
       [track.artists.map((artist) => artist.name).join(" / "), track.album?.name]

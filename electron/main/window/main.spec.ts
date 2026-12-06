@@ -4,12 +4,26 @@ import { flushPromises } from "@vue/test-utils";
 
 const mocks = vi.hoisted(() => ({
   main: null as any,
+  screen: null as any,
+  primaryDisplay: {
+    id: 1,
+    workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+  },
+  matchedDisplay: null as any,
   order: [] as string[],
   settings: {} as Record<string, unknown>,
   createWindow: vi.fn(),
 }));
 
-vi.mock("electron", () => ({ shell: { openExternal: vi.fn() } }));
+vi.mock("electron", () => ({
+  shell: { openExternal: vi.fn() },
+  screen: {
+    getPrimaryDisplay: () => mocks.primaryDisplay,
+    getDisplayMatching: () => mocks.matchedDisplay ?? mocks.primaryDisplay,
+    on: (event: string, listener: (...args: any[]) => void) => mocks.screen.on(event, listener),
+    off: (event: string, listener: (...args: any[]) => void) => mocks.screen.off(event, listener),
+  },
+}));
 vi.mock("@electron-toolkit/utils", () => ({ is: { dev: false } }));
 vi.mock("./create", () => ({ createWindow: mocks.createWindow }));
 vi.mock("@main/utils/logger", () => ({ coreLog: { error: vi.fn() } }));
@@ -35,6 +49,12 @@ vi.mock("@main/utils/broadcast", () => ({ broadcast: vi.fn() }));
 beforeEach(() => {
   vi.resetModules();
   mocks.order = [];
+  mocks.screen = new EventEmitter();
+  mocks.primaryDisplay = {
+    id: 1,
+    workArea: { x: 0, y: 0, width: 1920, height: 1040 },
+  };
+  mocks.matchedDisplay = null;
   mocks.settings = { "system.onboardingCompleted": true, "system.agreedAgreementVersion": 100 };
   mocks.main = Object.assign(new EventEmitter(), {
     webContents: Object.assign(new EventEmitter(), {
@@ -45,6 +65,13 @@ beforeEach(() => {
     loadFile: vi.fn().mockResolvedValue(undefined),
     isDestroyed: () => false,
     isMinimized: () => false,
+    isMaximized: () => false,
+    isFullScreen: () => false,
+    isVisible: () => true,
+    getBounds: vi.fn(() => ({ x: 320, y: 120, width: 1280, height: 800 })),
+    getNormalBounds: vi.fn(() => ({ x: 320, y: 120, width: 1280, height: 800 })),
+    setBounds: vi.fn(),
+    setMinimumSize: vi.fn(),
     show: vi.fn(() => {
       mocks.order.push("main-show");
       mocks.main.emit("show");
@@ -171,4 +198,117 @@ it("macOS 全屏隐藏等待退出全屏事件，避免留下黑色空间", asyn
   } finally {
     Object.defineProperty(process, "platform", platform);
   }
+});
+
+describe("高 DPI 与多屏自适应窗口边界", () => {
+  it("高缩放主屏创建时裁剪初始尺寸与最小尺寸到工作区内", async () => {
+    mocks.primaryDisplay = {
+      id: 1,
+      workArea: { x: 0, y: 0, width: 960, height: 500 },
+    };
+    const service = await import("./main");
+    service.createMainWindow();
+
+    expect(mocks.createWindow).toHaveBeenCalledWith(
+      expect.objectContaining({
+        width: 960,
+        height: 500,
+        minWidth: 640,
+        minHeight: 450,
+        x: 0,
+        y: 0,
+      }),
+    );
+  });
+
+  it("persisted-state-restored 仅在窗口越界且非最大化/全屏时回拉矩形", async () => {
+    mocks.primaryDisplay = {
+      id: 1,
+      workArea: { x: 0, y: 0, width: 1097, height: 577 },
+    };
+    mocks.main.getBounds.mockReturnValue({ x: 100, y: 80, width: 1280, height: 800 });
+
+    const service = await import("./main");
+    service.createMainWindow();
+    mocks.main.emit("persisted-state-restored");
+
+    expect(mocks.main.setMinimumSize).toHaveBeenCalledWith(640, 480);
+    expect(mocks.main.setBounds).toHaveBeenCalledWith({
+      x: 0,
+      y: 0,
+      width: 1097,
+      height: 577,
+    });
+
+    mocks.main.setBounds.mockClear();
+    mocks.main.isMaximized = () => true;
+    mocks.main.emit("persisted-state-restored");
+    expect(mocks.main.setBounds).not.toHaveBeenCalled();
+  });
+
+  it("跨屏移动后刷新最小尺寸并按需裁剪，同屏拖动不触发 setBounds", async () => {
+    const service = await import("./main");
+    service.createMainWindow();
+
+    // 同屏拖动即使贴边也不触发 setBounds，防止 Windows DPI 漂移
+    mocks.main.getBounds.mockReturnValue({ x: -20, y: 10, width: 1280, height: 800 });
+    mocks.main.emit("moved");
+    expect(mocks.main.setBounds).not.toHaveBeenCalled();
+
+    // 拖动到 175% 副屏后触发刷新与越界裁剪
+    mocks.matchedDisplay = {
+      id: 2,
+      workArea: { x: 1920, y: 0, width: 1097, height: 577 },
+    };
+    mocks.main.getBounds.mockReturnValue({ x: 2000, y: 40, width: 1280, height: 800 });
+    mocks.main.emit("moved");
+
+    expect(mocks.main.setMinimumSize).toHaveBeenCalledWith(640, 480);
+    expect(mocks.main.setBounds).toHaveBeenCalledWith({
+      x: 1920,
+      y: 0,
+      width: 1097,
+      height: 577,
+    });
+  });
+
+  it("监听显示器变更与移除事件并在窗口关闭后清理监听", async () => {
+    const service = await import("./main");
+    service.createMainWindow();
+
+    expect(mocks.screen.listenerCount("display-metrics-changed")).toBe(1);
+    expect(mocks.screen.listenerCount("display-removed")).toBe(1);
+
+    mocks.primaryDisplay = {
+      id: 1,
+      workArea: { x: 0, y: 0, width: 960, height: 500 },
+    };
+    mocks.main.getBounds.mockReturnValue({ x: 100, y: 80, width: 1280, height: 800 });
+    mocks.screen.emit("display-metrics-changed");
+
+    expect(mocks.main.setMinimumSize).toHaveBeenCalledWith(640, 450);
+    expect(mocks.main.setBounds).toHaveBeenCalledWith({
+      x: 0,
+      y: 0,
+      width: 960,
+      height: 500,
+    });
+
+    mocks.main.emit("closed");
+    expect(mocks.screen.listenerCount("display-metrics-changed")).toBe(0);
+    expect(mocks.screen.listenerCount("display-removed")).toBe(0);
+  });
+
+  it("applyMainWindowZoom 更新缩放系数并同步自适应最小尺寸", async () => {
+    mocks.settings["system.uiZoom"] = 80;
+    const service = await import("./main");
+    service.createMainWindow();
+    mocks.main.setMinimumSize.mockClear();
+
+    service.applyMainWindowZoom();
+
+    expect(mocks.main.webContents.setZoomFactor).toHaveBeenCalledWith(0.8);
+    expect(mocks.main.setMinimumSize).toHaveBeenCalledWith(576, 432);
+    expect(mocks.main.setBounds).not.toHaveBeenCalled();
+  });
 });

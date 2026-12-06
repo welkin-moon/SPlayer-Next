@@ -14,9 +14,11 @@ import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { formatTime } from "@/utils/time";
 import { formatFileSize } from "@/utils/format";
-import { isLosslessQuality, getQualityLabel } from "@/utils/quality";
+import { getHighestKnownQualityLabel, isLosslessQuality } from "@/utils/quality";
+import { getTrackSourceLabel, getTrackUniqueKey } from "@/utils/trackIdentity";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
+import { isLanClient } from "@/lan/client";
 import * as player from "@/core/player";
 
 const props = withDefaults(
@@ -33,12 +35,14 @@ const props = withDefaults(
     showDuration?: boolean;
     /** 显示文件大小 */
     showSize?: boolean;
+    /** 显示单曲来源徽标（聚合或多源视图） */
+    showSource?: boolean;
     /** 是否启用排序交互 */
     enableSort?: boolean;
     /** 排序偏好作用域 */
     sortKey?: SongListSortKey;
-    /** 列表来源 */
-    source?: TrackSource;
+    /** 列表来源（聚合多源视图可传 "mixed"） */
+    source?: TrackSource | "mixed";
     /** 集合类型 */
     collectionType?: CollectionType;
     /** 集合 ID */
@@ -58,6 +62,7 @@ const props = withDefaults(
     showAlbum: true,
     showDuration: true,
     showSize: false,
+    showSource: false,
     enableSort: false,
     sortKey: undefined,
     source: "local",
@@ -71,6 +76,7 @@ const props = withDefaults(
 );
 
 const { t } = useI18n();
+const lan = isLanClient();
 const route = useRoute();
 const media = useMediaStore();
 const status = useStatusStore();
@@ -89,6 +95,19 @@ const textCollator = new Intl.Collator(undefined, {
 
 /** 当前播放歌曲 ID */
 const playingId = computed(() => media.track?.id);
+
+/** 列表是否包含多个不同来源，用于自动展示来源徽标 */
+const hasMixedSources = computed(() => {
+  let first: TrackSource | undefined;
+  for (const item of props.items) {
+    if (first === undefined) first = item.source;
+    else if (item.source !== first) return true;
+  }
+  return false;
+});
+
+/** 是否展示单曲来源徽标 */
+const displaySourceBadge = computed(() => props.showSource || hasMixedSources.value);
 
 /**
  * 判断曲目的专辑是否可跳转详情
@@ -313,7 +332,7 @@ const onScroll = (event: Event): void => {
 
 /** 批量操作 */
 const batch = useMultiSelect(sortedItems, {
-  source: computed(() => props.source),
+  source: computed(() => (props.source === "mixed" ? undefined : props.source)),
   collectionType: computed(() => props.collectionType),
   collectionId: computed(() => props.collectionId),
   canRemove: computed(() => props.canRemove),
@@ -443,7 +462,11 @@ const { enqueue: enqueueDownload } = useDownload();
 
 /** 右键菜单 */
 const contextTrack = shallowRef<Track | undefined>();
-const { items: contextMenuItems, handleSelect: onContextMenu } = useTrackMenu(contextTrack, {
+const {
+  items: contextMenuItems,
+  handleSelect: onContextMenu,
+  menuOpen,
+} = useTrackMenu(contextTrack, {
   collectionType: props.collectionType,
   canRemove: props.canRemove,
   playbackContext: computed(() => props.playbackContext),
@@ -522,7 +545,11 @@ defineExpose({
 
 <template>
   <div class="relative h-full" @contextmenu.capture="onListContextMenu">
-    <SContextMenu :items="contextMenuItems" @select="onContextMenu">
+    <SContextMenu
+      :items="contextMenuItems"
+      @select="onContextMenu"
+      @update:open="menuOpen = $event"
+    >
       <template #header>
         <div v-if="contextTrack">
           <div class="flex items-center gap-1.5 px-1 py-1">
@@ -545,7 +572,7 @@ defineExpose({
         :item-fixed="!discLayout"
         :exact-item-heights="discItemHeights"
         :padding-bottom="isFloatingPlayerBar ? PLAYER_BAR_GAP : 80"
-        :get-item-key="(item: Track) => item.id"
+        :get-item-key="getTrackUniqueKey"
         height="100%"
         @scroll="onScroll"
         @reach-bottom="emit('reachBottom')"
@@ -807,9 +834,15 @@ defineExpose({
             <div
               data-song-item
               :class="trackRowClass(item)"
-              @click="batch.active.value ? batch.toggle(item.id) : undefined"
-              @dblclick="onTrackDblClick(item, index)"
-              @contextmenu="contextTrack = item"
+              @click="
+                batch.active.value
+                  ? batch.toggle(item.id)
+                  : lan
+                    ? onPlayClick(item, index)
+                    : undefined
+              "
+              @dblclick="!lan && onTrackDblClick(item, index)"
+              @contextmenu="!lan && (contextTrack = item)"
             >
               <!-- 序号 / 多选 -->
               <div
@@ -917,13 +950,27 @@ defineExpose({
                       <IconLucideCheck class="size-3" aria-hidden="true" />
                     </STag>
                     <STag
-                      v-if="item.quality && !settings.preset.hideQualityTag"
-                      :type="isLosslessQuality(item.quality) ? 'warning' : 'default'"
+                      v-if="displaySourceBadge"
+                      type="info"
+                      variant="soft"
+                      size="tiny"
+                      class="shrink-0"
+                    >
+                      {{ getTrackSourceLabel(item) }}
+                    </STag>
+                    <STag
+                      v-if="getHighestKnownQualityLabel(item) && !settings.preset.hideQualityTag"
+                      :type="
+                        item.availableMaster || isLosslessQuality(item.quality)
+                          ? 'warning'
+                          : 'default'
+                      "
+                      :title="item.availableMaster ? t('quality.masterAvailableHint') : undefined"
                       variant="outline"
                       size="tiny"
                       class="shrink-0"
                     >
-                      {{ getQualityLabel(item.quality) }}
+                      {{ getHighestKnownQualityLabel(item) }}
                     </STag>
                     <STag
                       v-if="item.fee === 1 && !settings.preset.hideVipTag"
@@ -981,7 +1028,7 @@ defineExpose({
               </div>
               <!-- 收藏 -->
               <div
-                v-if="!batch.active.value && item.source !== 'plugin'"
+                v-if="!lan && !batch.active.value && item.source !== 'plugin'"
                 class="w-12 shrink-0 flex items-center justify-center"
                 @click.stop
               >

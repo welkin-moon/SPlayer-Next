@@ -1,6 +1,7 @@
 import type {
   DesktopLyricOrientation,
   DesktopLyricSettings,
+  DesktopWidgetSettings,
   DynamicIslandSettings,
   TaskbarLyricSettings,
 } from "./settings";
@@ -42,6 +43,14 @@ export interface WindowApi {
   isTaskbarLyricOpen: () => Promise<boolean>;
   /** 订阅任务栏歌词窗口开关状态变化 */
   onTaskbarLyricVisibilityChange: (callback: (open: boolean) => void) => () => void;
+  /** 切换桌面小组件窗口 */
+  toggleDesktopWidget: () => Promise<boolean>;
+  /** 关闭桌面小组件窗口 */
+  closeDesktopWidget: () => Promise<void>;
+  /** 查询桌面小组件窗口是否处于打开状态 */
+  isDesktopWidgetOpen: () => Promise<boolean>;
+  /** 订阅桌面小组件窗口开关状态变化 */
+  onDesktopWidgetVisibilityChange: (callback: (open: boolean) => void) => () => void;
   /** 最小化主窗口 */
   minimize: () => void;
   /** 切换最大化 / 还原 */
@@ -131,4 +140,16 @@ export interface DynamicIslandApi {
   onModeChange: (callback: (mode: "snapped" | "floating") => void) => () => void;
   /** 订阅主进程 screen 光标位置判定（非遮挡模式下用于悬停隐藏） */
   onCursorInside: (callback: (inside: boolean) => void) => () => void;
+}
+
+/** 桌面小组件 API */
+export interface DesktopWidgetApi {
+  /** 订阅配置变化 */
+  onConfigChange: (callback: (config: DesktopWidgetSettings) => void) => () => void;
+  /** 拖拽移动，仅传坐标，尺寸由主进程权威缓存决定 */
+  move: (x: number, y: number) => void;
+  /** 拖拽结束后执行磁吸对齐并持久化坐标 */
+  saveState: () => void;
+  /** 弹出小组件原生右键上下文菜单 */
+  showContextMenu: () => void;
 }

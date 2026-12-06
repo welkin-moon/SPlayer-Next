@@ -2,6 +2,7 @@
 import type { CoverItem } from "@/types/artist";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
+import { getCoverUniqueKey } from "@/utils/trackIdentity";
 
 export interface CoverListProps {
   /** 列表数据 */
@@ -28,6 +29,8 @@ export interface CoverListProps {
   hasMore?: boolean;
   /** 触底加载中 */
   loadingMore?: boolean;
+  /** 是否显示来源徽标 */
+  showSource?: boolean;
 }
 
 const props = withDefaults(defineProps<CoverListProps>(), {
@@ -41,6 +44,7 @@ const props = withDefaults(defineProps<CoverListProps>(), {
   paddingBottom: 0,
   hasMore: false,
   loadingMore: false,
+  showSource: false,
 });
 
 const { t } = useI18n();
@@ -94,6 +98,27 @@ interface Row {
   items: CoverItem[];
 }
 
+/** 列表是否包含多个不同来源 */
+const hasMixedSources = computed(() => {
+  let first: string | undefined;
+  for (const item of props.items) {
+    if (!item.source) continue;
+    if (first === undefined) first = item.source;
+    else if (item.source !== first) return true;
+  }
+  return false;
+});
+
+/** 是否展示来源徽标 */
+const displaySourceBadge = computed(() => props.showSource || hasMixedSources.value);
+
+/**
+ * 生成封面卡片的跨来源唯一键
+ * @param item - 封面条目
+ * @returns 唯一键
+ */
+const getItemKey = (item: CoverItem): string => getCoverUniqueKey(item);
+
 /** 把 items 按列数切成行 */
 const rows = computed<Row[]>(() => {
   const cols = columnCount.value;
@@ -101,7 +126,7 @@ const rows = computed<Row[]>(() => {
   const out: Row[] = [];
   for (let i = 0; i < props.items.length; i += cols) {
     const slice = props.items.slice(i, i + cols);
-    out.push({ id: slice[0]?.id ?? `__pad_${i}`, items: slice });
+    out.push({ id: slice[0] ? getItemKey(slice[0]) : `__pad_${i}`, items: slice });
   }
   return out;
 });
@@ -150,11 +175,12 @@ const getRowKey = (row: Row): string => row.id;
       >
         <CoverCard
           v-for="item in row.items"
-          :key="item.id"
+          :key="getItemKey(item)"
           :item="item"
           :type="type"
           :rounded="rounded"
           :fallback="fallback"
+          :show-source="displaySourceBadge"
           @click="emit('click', item)"
         />
       </div>
@@ -172,11 +198,12 @@ const getRowKey = (row: Row): string => row.id;
   >
     <CoverCard
       v-for="item in items"
-      :key="item.id"
+      :key="getItemKey(item)"
       :item="item"
       :type="type"
       :rounded="rounded"
       :fallback="fallback"
+      :show-source="displaySourceBadge"
       @click="emit('click', item)"
     />
   </div>

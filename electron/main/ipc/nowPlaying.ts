@@ -33,6 +33,8 @@ export const registerNowPlayingIpc = (): void => {
     broadcast("nowPlaying:lyric-offset-change", data);
     wsBroadcast({ type: "lyricOffset", data });
   });
+  nowPlaying.onLikeChange((data) => broadcast("nowPlaying:like-change", data));
+  nowPlaying.onVolumeChange((data) => broadcast("nowPlaying:volume-change", data));
   nowPlaying.onLikeStateChangeEvent((data) => {
     wsBroadcast({ type: "likeStateChanged", data });
   });

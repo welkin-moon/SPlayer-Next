@@ -1,16 +1,31 @@
 import type { Ref } from "vue";
 import type { PlaybackContext, Track } from "@shared/types/player";
-import type { QualityLevel } from "@/utils/quality";
+import {
+  getAudioQualityFields,
+  getLoadedAudioQuality,
+  getQualityMenuRow,
+  getTrackQualityLevels,
+  QUALITY_LABELS,
+  type QualityLevel,
+} from "@/utils/quality";
 import type { CollectionType } from "@/types/collection";
 import type { DropdownMenuItem } from "@/components/ui/SDropdownMenu.vue";
 import * as player from "@/core/player";
 import { useSettingsStore } from "@/stores/settings";
+import { useMediaStore } from "@/stores/media";
+import { isPlatform } from "@shared/types/platform";
+import { isLanClient } from "@/lan/client";
 import { usePluginsStore } from "@/stores/plugins";
 import { useStatusStore } from "@/stores/status";
-import { useDownloadStore } from "@/stores/download";
+import {
+  useCachedQualityLevels,
+  useDownloadedQualityLevels,
+  useDownloadStore,
+} from "@/stores/download";
 import { useCopyText } from "@/composables/useCopyText";
 import { toast } from "@/composables/useToast";
 import { buildDownloadQualityItems } from "@/composables/useDownload";
+import { isSameTrackIdentity } from "@/utils/trackIdentity";
 import { getTrackShareUrl } from "@/utils/format/shareUrl";
 import { openExternal } from "@/utils/url";
 import IconPlay from "~icons/lucide/play";
@@ -24,6 +39,7 @@ import IconTrash2 from "~icons/lucide/trash-2";
 import IconListMinus from "~icons/lucide/list-minus";
 import IconCloudOff from "~icons/lucide/cloud-off";
 import IconSearch from "~icons/lucide/search";
+import IconLayers from "~icons/lucide/layers";
 import IconMessageCircle from "~icons/lucide/message-circle";
 import IconMoreHorizontal from "~icons/lucide/more-horizontal";
 import IconPuzzle from "~icons/lucide/puzzle";
@@ -67,7 +83,29 @@ export const useTrackMenu = (
   const status = useStatusStore();
   const settings = useSettingsStore();
   const plugins = usePluginsStore();
+  const menuOpen = ref(false);
   const download = useDownloadStore();
+  const media = useMediaStore();
+  const qualityTrack = computed(() => {
+    const current = track.value;
+    return current && isPlatform(current.source) && !current.cloud && !isLanClient()
+      ? current
+      : null;
+  });
+  const loaded = computed(() => {
+    if (!status.currentSource || !isSameTrackIdentity(media.track, qualityTrack.value)) {
+      return { level: null };
+    }
+    return {
+      level: status.resolvedQualityLevel,
+      quality: getLoadedAudioQuality(media.track?.quality, media.detail?.quality),
+    };
+  });
+  const qualityLevels = computed(() =>
+    getTrackQualityLevels(qualityTrack.value, "desc", loaded.value.level),
+  );
+  const downloaded = useDownloadedQualityLevels(qualityTrack, menuOpen, qualityLevels);
+  const cached = useCachedQualityLevels(qualityTrack, menuOpen, qualityLevels);
   const { copy } = useCopyText();
   const isPlaylist = options.collectionType === "playlist";
   const isCloudView = options.collectionType === "cloud";
@@ -75,7 +113,19 @@ export const useTrackMenu = (
   const canRemove = options.canRemove !== false;
   // 菜单项
   const items = computed<DropdownMenuItem[]>(() => {
+    const current = qualityTrack.value;
     const source = track.value?.source;
+    const isYTMusic = current?.source === "ytmusic";
+    const showLoadedSummary =
+      isYTMusic || Boolean(loaded.value.level && !qualityLevels.value.includes(loaded.value.level));
+    const playbackSummary = showLoadedSummary
+      ? isYTMusic
+        ? getAudioQualityFields(loaded.value.quality, t)
+            .map(({ value }) => value)
+            .join(" · ")
+        : loaded.value.level && QUALITY_LABELS[loaded.value.level]
+      : undefined;
+    const downloadLevels = getTrackQualityLevels(track.value, "desc", loaded.value.level);
     const isLocal = source === "local";
     const isCue = !!track.value?.cuePath;
     const showCloudRemove = isCloudView && track.value?.cloud === true;
@@ -83,6 +133,27 @@ export const useTrackMenu = (
     const isOnline = !!getTrackShareUrl(track.value);
     const base: DropdownMenuItem[] = [
       { key: "play", label: t("songList.context.play"), icon: markRaw(IconPlay), show: showPlay },
+      {
+        key: "playQuality",
+        label: t("songList.context.playQuality"),
+        icon: markRaw(IconPlay),
+        show: !!current,
+        submenuNote: isYTMusic ? t("quality.selectionPreference") : undefined,
+        submenuPlayback: playbackSummary || undefined,
+        children: current
+          ? qualityLevels.value.map((level) => ({
+              key: "playQuality:" + level,
+              label: QUALITY_LABELS[level],
+              ...getQualityMenuRow(
+                current,
+                level,
+                loaded.value,
+                { downloaded: downloaded.value, cached: cached.value },
+                t,
+              ),
+            }))
+          : [],
+      },
       {
         key: "playNext",
         label: t("songList.context.playNext"),
@@ -132,7 +203,28 @@ export const useTrackMenu = (
           source !== "plugin" &&
           !!options.onDownload &&
           settings.system.download.enabled,
-        children: buildDownloadQualityItems(t("download.qualityDefault"), "download:"),
+        children: buildDownloadQualityItems(t("download.qualityDefault"), "download:", track.value)
+          .filter(
+            (item) =>
+              !isPlatform(source) ||
+              item.key === "download:" ||
+              downloadLevels.includes(item.key.slice("download:".length) as QualityLevel),
+          )
+          .map((item) => {
+            // 下载子菜单与播放音质菜单共享同档的实际播放/文件/缓存状态。
+            if (!current || item.key === "download:") return item;
+            const level = item.key.slice("download:".length) as QualityLevel;
+            return {
+              ...item,
+              ...getQualityMenuRow(
+                current,
+                level,
+                loaded.value,
+                { downloaded: downloaded.value, cached: cached.value },
+                t,
+              ),
+            };
+          }),
       },
       {
         key: "removeFromCollection",
@@ -167,6 +259,11 @@ export const useTrackMenu = (
         label: t("songList.context.searchSame"),
         icon: markRaw(IconSearch),
         separator: true,
+      },
+      {
+        key: "sourceAggregate",
+        label: t("songList.context.sourceAggregate"),
+        icon: markRaw(IconLayers),
       },
       {
         key: "comments",
@@ -223,6 +320,13 @@ export const useTrackMenu = (
   const handleSelect = async (key: string): Promise<void> => {
     const current = track.value;
     if (!current) return;
+    // 本次按指定音质播放：与普通播放/下载相互独立，不改全局默认音质。
+    if (key.startsWith("playQuality:")) {
+      const selected = key.slice("playQuality:".length) as QualityLevel;
+      if (!qualityLevels.value.includes(selected)) return;
+      await player.playAtQuality(current, selected, options.playbackContext?.value);
+      return;
+    }
     // 下载子菜单：download:<音质>，空音质表示默认
     if (key.startsWith("download:")) {
       const quality = key.slice("download:".length);
@@ -304,6 +408,9 @@ export const useTrackMenu = (
           },
         });
         break;
+      case "sourceAggregate":
+        status.showSourceAggregate(current);
+        break;
       case "comments":
         status.showComments(current);
         break;
@@ -319,5 +426,5 @@ export const useTrackMenu = (
     }
   };
 
-  return { items, handleSelect };
+  return { items, handleSelect, menuOpen };
 };

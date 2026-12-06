@@ -24,6 +24,12 @@ import {
   closeTaskbarLyricWindow,
   getTaskbarLyricWindow,
   updateTaskbarLyricContentWidth,
+  toggleDesktopWidgetWindow,
+  closeDesktopWidgetWindow,
+  getDesktopWidgetWindow,
+  moveDesktopWidgetWindow,
+  saveDesktopWidgetState,
+  showDesktopWidgetContextMenu,
   minimizeMainWindow,
   toggleMaximizeMainWindow,
   isMainWindowMaximized,
@@ -152,6 +158,20 @@ export const registerWindowIpc = (onStartupComplete: () => void): void => {
     ipcMain.handle("window:closeTaskbarLyric", () => undefined);
     ipcMain.handle("window:isTaskbarLyricOpen", () => false);
   }
+
+  // 桌面小组件窗口
+  ipcMain.handle("window:toggleDesktopWidget", () => toggleDesktopWidgetWindow());
+  ipcMain.handle("window:closeDesktopWidget", () => closeDesktopWidgetWindow());
+  ipcMain.handle("window:isDesktopWidgetOpen", () => !!getDesktopWidgetWindow());
+  ipcMain.on("desktopWidget:move", (_event, x: number, y: number) => {
+    moveDesktopWidgetWindow(x, y);
+  });
+  ipcMain.on("desktopWidget:saveState", () => {
+    saveDesktopWidgetState();
+  });
+  ipcMain.on("desktopWidget:showContextMenu", () => {
+    showDesktopWidgetContextMenu();
+  });
 
   // 主窗口控制
   ipcMain.on("window:minimize", () => minimizeMainWindow());

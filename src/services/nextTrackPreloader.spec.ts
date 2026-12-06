@@ -88,6 +88,26 @@ describe("下一曲真实预载", () => {
     preloader.disposeNextTrackPreload();
   });
 
+  it("下一曲由远端地址转换为缓存路径时保留实得档位和体积", async () => {
+    mocks.resolve.mockResolvedValueOnce({
+      source: "https://music/next",
+      provider: "official",
+      fromCache: false,
+      resolvedMeta: { qualityLevel: "lossless", fileSize: 23_000_000 },
+      requestedQualityLevel: "hi-res",
+      cacheRequest: async () => "C:/cache/next.flac",
+    });
+    const preloader = await import("./nextTrackPreloader");
+    preloader.scheduleNextTrackPreload();
+    await flushPromises();
+    expect(preloader.consumePreloadedTrack(mocks.candidate.track as Track)?.source).toMatchObject({
+      source: "C:/cache/next.flac",
+      provider: "cache",
+      resolvedMeta: { qualityLevel: "lossless", fileSize: 23_000_000 },
+      requestedQualityLevel: "hi-res",
+    });
+  });
+
   it("已下载歌曲直接准备原生预载槽位", async () => {
     mocks.resolve.mockResolvedValueOnce({
       source: "C:/downloads/next.flac",

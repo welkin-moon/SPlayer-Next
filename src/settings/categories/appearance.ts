@@ -1,3 +1,4 @@
+import { parseBackgroundUrl } from "@shared/utils/background";
 import type { SettingCategory } from "@/types/settings-schema";
 import { useSettingsStore } from "@/stores/settings";
 import { useThemeStore } from "@/stores/theme";
@@ -84,6 +85,8 @@ const appearanceCategory: SettingCategory = {
               key: "backgroundBlur",
               type: "slider",
               binding: { store: "theme", path: "imageBackground.blur" },
+              disabled: () =>
+                parseBackgroundUrl(useThemeStore().imageBackground.src)?.kind !== "image",
               min: 0,
               max: 80,
               step: 1,
@@ -104,6 +107,8 @@ const appearanceCategory: SettingCategory = {
               key: "backgroundScale",
               type: "slider",
               binding: { store: "theme", path: "imageBackground.scale" },
+              disabled: () =>
+                parseBackgroundUrl(useThemeStore().imageBackground.src)?.kind === "html",
               min: 1,
               max: 2,
               step: 0.05,

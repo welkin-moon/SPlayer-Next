@@ -7,6 +7,7 @@ import type {
 } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
 import type { ContentScope } from "@/types/collection";
+import type { QualityLevel } from "@/utils/quality";
 import type { SongListSortKey, SongListSortPreference } from "@/types/list";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import * as queue from "./queue";
@@ -24,6 +25,9 @@ export const useStatusStore = defineStore(
     const volume = ref(1);
     /** 当前音源 */
     const currentSource = ref<string | null>(null);
+    /** 实际加载档位与平台选流偏好，随音源提交 */
+    const resolvedQualityLevel = ref<QualityLevel | null>(null);
+    const sourceQualityPreference = ref<QualityLevel | null>(null);
     /** 输出设备 */
     const outputDevices = ref<AudioDevice[]>([]);
     /** 歌曲加载 */
@@ -44,12 +48,18 @@ export const useStatusStore = defineStore(
     const commentsOpen = ref(false);
     /** 评论弹窗当前歌曲 */
     const commentsTrack = shallowRef<Track | null>(null);
+    /** 聚合音源弹窗状态 */
+    const sourceAggregateOpen = ref(false);
+    /** 聚合音源弹窗当前歌曲 */
+    const sourceAggregateTrack = shallowRef<Track | null>(null);
     /** 音频输出信息弹窗状态 */
     const audioInfoOpen = ref(false);
     /** 全屏播放器是否展示歌词 */
     const showLyric = ref(true);
     /** 当前播放索引 */
     const playIndex = ref(-1);
+    /** 当前曲目临时指定的音质（不持久化，不影响下一曲默认） */
+    const temporaryQualityLevel = ref<QualityLevel | null>(null);
     /** 循环模式 */
     const repeatMode = ref<RepeatMode>("list");
     /** 随机模式 */
@@ -84,6 +94,8 @@ export const useStatusStore = defineStore(
     const lyricOffsetMs = ref(0);
     /** 搜索页选中的平台 */
     const searchPlatform = ref<Platform>("netease");
+    /** 搜索页是否处于聚合多源模式 */
+    const searchAggregate = ref(false);
     /** 侧栏「我的歌单」当前展示来源 */
     const myPlaylistSource = ref<ContentScope>("local");
     /** 「我喜欢的音乐」页当前 tab */
@@ -134,10 +146,22 @@ export const useStatusStore = defineStore(
     /** 当前队列项对应的播放来源上下文 */
     const currentPlaybackContext = computed(() => queue.getQueueItem(playIndex.value)?.context);
 
-    /** 打开指定歌曲评论 */
+    /**
+     * 打开指定歌曲评论
+     * @param track - 目标歌曲
+     */
     const showComments = (track: Track): void => {
       commentsTrack.value = track;
       commentsOpen.value = true;
+    };
+
+    /**
+     * 打开指定歌曲的聚合音源视图
+     * @param track - 目标歌曲
+     */
+    const showSourceAggregate = (track: Track): void => {
+      sourceAggregateTrack.value = track;
+      sourceAggregateOpen.value = true;
     };
 
     return {
@@ -146,6 +170,8 @@ export const useStatusStore = defineStore(
       duration,
       volume,
       currentSource,
+      resolvedQualityLevel,
+      sourceQualityPreference,
       isPlaying,
       isPaused,
       isLoading,
@@ -159,10 +185,13 @@ export const useStatusStore = defineStore(
       searchOpen,
       commentsOpen,
       commentsTrack,
+      sourceAggregateOpen,
+      sourceAggregateTrack,
       audioInfoOpen,
       showLyric,
       outputDevices,
       playIndex,
+      temporaryQualityLevel,
       repeatMode,
       shuffleMode,
       heartMode,
@@ -175,6 +204,7 @@ export const useStatusStore = defineStore(
       abLoop,
       lyricOffsetMs,
       searchPlatform,
+      searchAggregate,
       myPlaylistSource,
       likedPageTab,
       settingsCategory,
@@ -185,6 +215,7 @@ export const useStatusStore = defineStore(
       currentIndex,
       currentPlaybackContext,
       showComments,
+      showSourceAggregate,
     };
   },
   {
@@ -199,6 +230,7 @@ export const useStatusStore = defineStore(
         "volume",
         "position",
         "searchPlatform",
+        "searchAggregate",
         "myPlaylistSource",
         "likedPageTab",
         "settingsCategory",

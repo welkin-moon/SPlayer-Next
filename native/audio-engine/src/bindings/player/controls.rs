@@ -5,12 +5,16 @@ impl AudioPlayer {
     /// 恢复播放；如果已停止或播放结束，自动从头重新加载
     #[napi]
     pub async fn play(&self) -> Result<()> {
-        let (revival_source, position, generation) = {
-            let mut player = self.inner.lock();
+        // play() 可能回收播放完的 HTTP 解码器，其内部 Tokio Runtime 不允许在异步线程销毁。
+        let inner = Arc::clone(&self.inner);
+        let (revival_source, position, generation) = tokio::task::spawn_blocking(move || {
+            let mut player = inner.lock();
             let pos = player.position();
             let src = player.play().into_napi()?;
-            (src, pos, player.playback_generation())
-        };
+            Ok::<_, Error>((src, pos, player.playback_generation()))
+        })
+        .await
+        .map_err(|error| Error::from_reason(format!("play task join error: {error}")))??;
         if let Some(source) = revival_source {
             self.load_at(source, true, None, Some(position), Some(generation))
                 .await?;
