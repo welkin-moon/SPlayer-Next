@@ -77,3 +77,32 @@ test("配对和已建立的会话分别到期，重启会清除会话", async ()
   time += 12 * 60 * 60_000;
   assert.equal((await app.request(origin + "/lan-api/session", session)).status, 401);
 });
+
+test("更新配对码不会断开现有会话，新码接管后旧码立即失效", async () => {
+  let time = 5;
+  const oldCode = code;
+  const newCode = "abcdef0123456789abcdef0123456789";
+  const app = createLanAuth(origin, oldCode, () => time);
+  const headers = { host: new URL(origin).host, origin, "content-type": "application/json" };
+  const pairWith = (candidate: string) =>
+    app.request(origin + "/lan-api/pair", {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ code: candidate }),
+    });
+  const first = await pairWith(oldCode);
+  assert.equal(first.status, 200);
+  const cookie = first.headers.get("set-cookie")!.split(";")[0];
+  time += 5 * 60_000;
+  assert.equal((await pairWith(oldCode)).status, 403);
+  app.rotatePairing(newCode);
+  assert.equal((await pairWith(oldCode)).status, 401);
+  assert.equal((await pairWith(newCode)).status, 200);
+  assert.equal(
+    (await app.request(origin + "/lan-api/session", { headers: { ...headers, cookie } })).status,
+    200,
+  );
+  assert.throws(() => app.rotatePairing("invalid"), /invalid_pairing_secret/);
+  time += 5 * 60_000;
+  assert.equal((await pairWith(newCode)).status, 403);
+});

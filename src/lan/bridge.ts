@@ -60,10 +60,13 @@ export const installLanBridge = (): void => {
     // 网页复用的设置界面依赖这些订阅，桌面窗口状态在浏览器本地保持关闭
     desktopLyric: { onConfigChange: () => () => {} },
     dynamicIsland: { onConfigChange: () => () => {} },
+    desktopWidget: { onConfigChange: () => () => {} },
     window: {
       onDesktopLyricVisibilityChange: () => () => {},
       onDynamicIslandVisibilityChange: () => () => {},
       onTaskbarLyricVisibilityChange: () => () => {},
+      onDesktopWidgetVisibilityChange: () => () => {},
+      isDesktopWidgetOpen: async () => false,
       isDesktopLyricOpen: async () => false,
       isDynamicIslandOpen: async () => false,
       isTaskbarLyricOpen: async () => false,

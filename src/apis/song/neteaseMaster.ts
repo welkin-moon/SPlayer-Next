@@ -1,5 +1,6 @@
 import type { AudioQuality, Track } from "@shared/types/player";
 import { netease as neteaseApi } from "@/apis/netease";
+import { isLanClient } from "@/lan/client";
 
 /** 避免一个歌单发起过大的 song/url 请求，每轮只并发两个批次。 */
 const MASTER_PROBE_BATCH = 50;
@@ -10,6 +11,9 @@ const MASTER_PROBE_CONCURRENCY = 2;
  * 完整母带必须由 song/url 确认，未知/试听流不冒充 Master。
  */
 export const withVerifiedNeteaseMaster = async (tracks: Track[]): Promise<Track[]> => {
+  // LAN browsers are remote controllers, not audio clients: never request signed URLs there.
+  // The desktop resolves the actual stream only when playback is commanded.
+  if (isLanClient()) return tracks;
   const ids = [
     ...new Set(
       tracks

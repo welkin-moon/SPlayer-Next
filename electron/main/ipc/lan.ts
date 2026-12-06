@@ -1,12 +1,19 @@
 import { ipcMain } from "electron";
 import { getMainWindow } from "@main/window";
-import { getLanStatus, listLanInterfaces, startLan, stopLan } from "@main/services/lan";
+import {
+  getLanStatus,
+  listLanInterfaces,
+  renewLanPairing,
+  startLan,
+  stopLan,
+} from "@main/services/lan";
 
 /** 仅允许主窗口开启、停止和查看局域网配对 */
 export const registerLanIpc = (): void => {
   for (const [channel, action] of [
     ["lan:listInterfaces", listLanInterfaces],
     ["lan:status", getLanStatus],
+    ["lan:renewPairing", renewLanPairing],
     ["lan:start", startLan],
     ["lan:stop", stopLan],
   ] as const) {

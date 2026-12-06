@@ -11,12 +11,13 @@ import { playerControl } from "@main/services/playerControl";
 import * as nowPlaying from "@main/services/nowPlaying";
 import { sendToMain } from "@main/utils/broadcast";
 import { getAppCacheDir } from "@main/utils/config";
-import { createLanAuth } from "./auth";
+import { createLanAuth, LAN_PAIR_TTL_MS } from "./auth";
 import { lanPlaybackRoutes, type LanCommand } from "./playback";
 import { callPlatformApi } from "@main/services/platformApi";
 import { lanProviderRoutes } from "./provider";
 import { lanCatalogRoutes } from "./catalog";
 import { coverNamePattern, lanTrack } from "./publicCatalog";
+import { sortLanInterfaces } from "./interfaces";
 
 const RENDERER_ROOT = join(__dirname, "../renderer");
 const STATIC_FILE = /^(?:assets|fonts|icons)\/[a-z0-9_.-]+$/i;
@@ -36,21 +37,24 @@ let server: Server | null = null;
 let status: LanStatus | null = null;
 let starting = false;
 let removeLyricListener: (() => void) | undefined;
+let rotateAuthPairing: ((secret: string) => void) | null = null;
 
 /**
  * 列出可绑定的私有 IPv4 网卡
  * @returns 网卡名称及地址
  */
 export const listLanInterfaces = (): LanInterface[] =>
-  Object.entries(networkInterfaces()).flatMap(([name, interfaces]) =>
-    (interfaces ?? [])
-      .filter(
-        ({ address, family, internal }) =>
-          family === "IPv4" &&
-          !internal &&
-          /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(address),
-      )
-      .map(({ address }) => ({ name, address })),
+  sortLanInterfaces(
+    Object.entries(networkInterfaces()).flatMap(([name, interfaces]) =>
+      (interfaces ?? [])
+        .filter(
+          ({ address, family, internal }) =>
+            family === "IPv4" &&
+            !internal &&
+            /^(?:10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(address),
+        )
+        .map(({ address }) => ({ name, address })),
+    ),
   );
 
 /**
@@ -123,7 +127,20 @@ const applyCommand = async (input: LanCommand): Promise<void> => {
  * 读取桌面设置可展示的配对状态
  * @returns 监听地址和本轮配对信息
  */
-export const getLanStatus = (): LanStatus | null => status;
+/** Refresh an expired pairing code while preserving already connected browser sessions. */
+export const renewLanPairing = (): LanStatus => {
+  if (!server || !status || !rotateAuthPairing) throw new Error("局域网服务未启动");
+  const pairingCode = randomBytes(16).toString("hex");
+  rotateAuthPairing(pairingCode);
+  status = { ...status, pairingCode, pairingExpiresAt: Date.now() + LAN_PAIR_TTL_MS };
+  return status;
+};
+
+/** Desktop reads always return a current code, never an unusable expired QR. */
+export const getLanStatus = (): LanStatus | null => {
+  if (status && status.pairingExpiresAt <= Date.now()) return renewLanPairing();
+  return status;
+};
 
 /**
  * 关闭监听，撤销本轮所有手机会话
@@ -133,6 +150,7 @@ export const stopLan = async (): Promise<void> => {
   if (!active) return;
   server = null;
   status = null;
+  rotateAuthPairing = null;
   removeLyricListener?.();
   removeLyricListener = undefined;
   await new Promise<void>((resolve) => {
@@ -232,7 +250,8 @@ export const startLan = async (address: string, port = 14560): Promise<LanStatus
 
     removeLyricListener = unsubscribe;
     server = active;
-    status = { address: origin, pairingCode, pairingExpiresAt: Date.now() + 5 * 60_000 };
+    rotateAuthPairing = app.rotatePairing;
+    status = { address: origin, pairingCode, pairingExpiresAt: Date.now() + LAN_PAIR_TTL_MS };
     return status;
   } finally {
     starting = false;

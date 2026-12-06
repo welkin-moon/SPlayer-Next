@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { getCookie, setCookie } from "hono/cookie";
 
-const PAIR_TTL = 5 * 60_000;
+export const LAN_PAIR_TTL_MS = 5 * 60_000;
 const SESSION_TTL = 12 * 60 * 60_000;
 const MAX_SESSIONS = 8;
 const SESSION_COOKIE = "splayerLan";
@@ -15,11 +15,15 @@ const SESSION_COOKIE = "splayerLan";
  * @param now - 获取当前时间
  * @returns 已保护的局域网 API 路由
  */
-export const createLanAuth = (origin: string, secret: string, now = Date.now): Hono => {
+export const createLanAuth = (
+  origin: string,
+  secret: string,
+  now = Date.now,
+): Hono & { rotatePairing: (nextSecret: string) => void } => {
   const app = new Hono();
   const sessions = new Map<string, number>();
-  const createdAt = now();
-  const secretHash = createHash("sha256").update(secret).digest();
+  let createdAt = now();
+  let secretHash = createHash("sha256").update(secret).digest();
   const host = new URL(origin).host;
 
   app.use("*", async (c, next) => {
@@ -36,7 +40,7 @@ export const createLanAuth = (origin: string, secret: string, now = Date.now): H
   app.use("/lan-api/*", bodyLimit({ maxSize: 256 * 1024 }));
 
   app.post("/lan-api/pair", async (c) => {
-    if (now() - createdAt >= PAIR_TTL) return c.json({ error: "pair_expired" }, 403);
+    if (now() - createdAt >= LAN_PAIR_TTL_MS) return c.json({ error: "pair_expired" }, 403);
     const body = await c.req.json<{ code?: unknown }>().catch(() => null);
     if (typeof body?.code !== "string" || !/^[a-f0-9]{32}$/.test(body.code)) {
       return c.json({ error: "invalid_code" }, 401);
@@ -80,5 +84,13 @@ export const createLanAuth = (origin: string, secret: string, now = Date.now): H
     return c.json({ ok: true });
   });
 
-  return app;
+  // Regenerate pairing without dropping authenticated sessions or restarting TCP listeners.
+  // Only the desktop main process is allowed to call this method.
+  return Object.assign(app, {
+    rotatePairing(nextSecret: string): void {
+      if (!/^[a-f0-9]{32}$/i.test(nextSecret)) throw new Error("invalid_pairing_secret");
+      secretHash = createHash("sha256").update(nextSecret).digest();
+      createdAt = now();
+    },
+  });
 };

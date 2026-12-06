@@ -3,6 +3,8 @@ import type { Track } from "@shared/types/player";
 import { withVerifiedNeteaseMaster } from "./neteaseMaster";
 
 const mockSongUrl = vi.hoisted(() => vi.fn());
+const mockLan = vi.hoisted(() => ({ enabled: false }));
+vi.mock("@/lan/client", () => ({ isLanClient: () => mockLan.enabled }));
 vi.mock("@/apis/netease", () => ({
   netease: { song_url: mockSongUrl },
 }));
@@ -23,7 +25,17 @@ const createTrack = (id: string, source: Track["source"] = "netease"): Track => 
 });
 
 describe("NetEase master availability (verified, not inferred from Hi-Res)", () => {
-  beforeEach(() => mockSongUrl.mockReset());
+  beforeEach(() => {
+    mockSongUrl.mockReset();
+    mockLan.enabled = false;
+  });
+
+  it("does not request private song URLs from a paired LAN browser", async () => {
+    mockLan.enabled = true;
+    const tracks = [createTrack("10")];
+    expect(await withVerifiedNeteaseMaster(tracks)).toBe(tracks);
+    expect(mockSongUrl).not.toHaveBeenCalled();
+  });
 
   it("marks only non-trial streams whose actual returned level is jymaster", async () => {
     mockSongUrl.mockResolvedValue({

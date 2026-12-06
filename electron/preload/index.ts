@@ -929,6 +929,7 @@ const api = {
       ipcRenderer.send("lan:favorites:" + requestId, ids),
     listInterfaces: () => ipcRenderer.invoke("lan:listInterfaces"),
     status: () => ipcRenderer.invoke("lan:status"),
+    renewPairing: () => ipcRenderer.invoke("lan:renewPairing"),
     start: (address: string, port?: number) => ipcRenderer.invoke("lan:start", address, port),
     stop: () => ipcRenderer.invoke("lan:stop"),
   },

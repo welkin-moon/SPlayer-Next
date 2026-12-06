@@ -44,6 +44,7 @@ declare global {
         respondFavorites: (requestId: string, ids: string[]) => void;
         listInterfaces: () => Promise<LanInterface[]>;
         status: () => Promise<LanStatus | null>;
+        renewPairing: () => Promise<LanStatus>;
         start: (address: string, port?: number) => Promise<LanStatus>;
         stop: () => Promise<void>;
       };
