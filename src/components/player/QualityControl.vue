@@ -7,6 +7,7 @@ import {
   formatSampleRate,
   getAvailableQualityLevels,
   getEffectiveQualityLevel,
+  getHighestKnownQualityLabel,
   getQualityLabel,
   getQualityLevel,
   type QualityLevel,
@@ -35,7 +36,9 @@ const canSwitchQuality = computed(() => isPlatform(media.track?.source) && !medi
 
 /** 实际播放音质；详情加载前使用歌曲自身的音质信息 */
 const quality = computed(() => media.detail?.quality ?? media.track?.quality);
-const qualityLabel = computed(() => getQualityLabel(quality.value));
+const qualityLabel = computed(
+  () => getHighestKnownQualityLabel(media.track) ?? getQualityLabel(quality.value),
+);
 
 /** 当前曲目来源下生效的选中档位 */
 const activeSongLevel = computed(() =>

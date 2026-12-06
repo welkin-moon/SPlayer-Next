@@ -14,7 +14,7 @@ import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { formatTime } from "@/utils/time";
 import { formatFileSize } from "@/utils/format";
-import { isLosslessQuality, getQualityLabel } from "@/utils/quality";
+import { getHighestKnownQualityLabel, isLosslessQuality } from "@/utils/quality";
 import { getTrackSourceLabel, getTrackUniqueKey } from "@/utils/trackIdentity";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
@@ -951,9 +951,7 @@ defineExpose({
                       {{ getTrackSourceLabel(item) }}
                     </STag>
                     <STag
-                      v-if="
-                        (item.quality || item.availableMaster) && !settings.preset.hideQualityTag
-                      "
+                      v-if="getHighestKnownQualityLabel(item) && !settings.preset.hideQualityTag"
                       :type="
                         item.availableMaster || isLosslessQuality(item.quality)
                           ? 'warning'
@@ -964,11 +962,7 @@ defineExpose({
                       size="tiny"
                       class="shrink-0"
                     >
-                      {{
-                        item.availableMaster
-                          ? t("settings.songLevel.jymaster")
-                          : getQualityLabel(item.quality)
-                      }}
+                      {{ getHighestKnownQualityLabel(item) }}
                     </STag>
                     <STag
                       v-if="item.fee === 1 && !settings.preset.hideVipTag"

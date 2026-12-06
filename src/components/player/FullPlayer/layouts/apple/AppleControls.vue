@@ -9,7 +9,7 @@ import { useProgressLyric } from "@/composables/useProgressLyric";
 import * as player from "@/core/player";
 import { volumeGainToPosition, volumePositionToGain } from "@/utils/volume";
 import { getValidArtists } from "@shared/utils/track";
-import { getQualityLabel, isLosslessQuality } from "@/utils/quality";
+import { getHighestKnownQualityLabel, isLosslessQuality } from "@/utils/quality";
 import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useDownload } from "@/composables/useDownload";
 import { useTrackMenu } from "@/composables/useTrackMenu";
@@ -189,7 +189,7 @@ const { items: menuItems, handleSelect: onMenuSelect } = useTrackMenu(toRef(medi
             >
               <template v-if="quality">
                 <IconSpLossless v-if="isLosslessQuality(quality)" class="text-[1.2em]" />
-                {{ getQualityLabel(quality) }}
+                {{ getHighestKnownQualityLabel(displayTrack) }}
               </template>
             </span>
             <Transition

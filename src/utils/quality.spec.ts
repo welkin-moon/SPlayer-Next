@@ -8,6 +8,8 @@ import {
   formatSampleRate,
   getAvailableQualityLevels,
   getEffectiveQualityLevel,
+  getHighestKnownQualityLabel,
+  getHighestKnownQualityLevel,
   getQualityFullLabel,
   getQualityLabel,
   getQualityLevel,
@@ -137,6 +139,55 @@ describe("音质档位与映射", () => {
       }),
     ).toBe("hq");
     expect(getQualityLevel(undefined)).toBe("lq");
+  });
+});
+
+describe("最高已知档位标签", () => {
+  const base = {
+    source: "netease" as const,
+    id: "test",
+    title: "测试",
+    artists: [],
+    duration: 180000,
+    quality: {
+      codec: "mp3",
+      sampleRate: 44100,
+      channels: 2,
+      bitsPerSample: 16,
+      bitRate: 320000,
+      level: "hq" as const,
+    },
+  };
+
+  it("高于当前播放音质的目录档位优先显示，未验证的 Master 不得冒充", () => {
+    const track: Track = {
+      ...base,
+      qualitySizes: { hq: 8_000_000, "hi-res": 57_000_000, jymaster: 181_000_000 },
+    };
+    expect(getHighestKnownQualityLevel(track)).toBe("hi-res");
+    expect(getHighestKnownQualityLabel(track)).toBe("Hi-Res");
+    expect(getHighestKnownQualityLabel({ ...track, availableMaster: true })).toBe("Master");
+  });
+
+  it("当前确实在播放 Master 的歌曲可以显示 Master，即使没有歌单探测", () => {
+    expect(
+      getHighestKnownQualityLabel({ ...base, quality: { ...base.quality, level: "jymaster" } }),
+    ).toBe("Master");
+  });
+
+  it("未知曲目不强行标为 LQ，非网易云不会误显示网易云专属档位", () => {
+    expect(
+      getHighestKnownQualityLabel({
+        id: "x",
+        source: "netease",
+        title: "x",
+        artists: [],
+        duration: 0,
+      }),
+    ).toBeUndefined();
+    expect(
+      getHighestKnownQualityLabel({ ...base, source: "ytmusic", qualitySizes: { hq: 5_000_000 } }),
+    ).toBe("HQ");
   });
 });
 

@@ -107,6 +107,37 @@ export const mapNeteaseLevelToQuality = (rawLevel: unknown): QualityLevel | unde
 };
 
 /**
+ * 歌曲标签显示目录中已知的最高档位，而不是当前选中的播放档位。
+ * 仅通过 song/url 验证或者已实际播放的母带可以标为 Master；
+ * 其他档位使用目录格式/体积元数据，不推测未提供的规格与账号权限。
+ */
+export const getHighestKnownQualityLevel = (
+  track: Track | null | undefined,
+): QualityLevel | undefined => {
+  if (!track) return undefined;
+  const played = track.quality ? getQualityLevel(track.quality) : undefined;
+  if (track.source === "netease" && (track.availableMaster || played === "jymaster")) {
+    return "jymaster";
+  }
+  return (
+    getAvailableQualityLevels(track.source, "desc").find(
+      (level) =>
+        level !== "jymaster" &&
+        (played === level ||
+          (track.qualitySizes?.[level] ?? 0) > 0 ||
+          track.qualitySpecs?.[level] !== undefined),
+    ) ?? played
+  );
+};
+
+export const getHighestKnownQualityLabel = (
+  track: Track | null | undefined,
+): string | undefined => {
+  const level = getHighestKnownQualityLevel(track);
+  return level ? QUALITY_LABELS[level] : undefined;
+};
+
+/**
  * 判断编解码器是否为无损格式
  * @param codec - 编解码器名称
  * @returns 是否为无损格式

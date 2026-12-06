@@ -4,7 +4,7 @@ import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import { useMediaStore } from "@/stores/media";
 import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
-import { getQualityLabel, isLosslessQuality } from "@/utils/quality";
+import { getHighestKnownQualityLabel, isLosslessQuality } from "@/utils/quality";
 import {
   canNavigateToResource,
   navigateToResource,
@@ -118,7 +118,7 @@ const sourceLabel = computed(() => {
 
 /** 音质等级标签 */
 const quality = computed(() => media.detail?.quality ?? displayTrack.value?.quality);
-const qualityLabel = computed(() => getQualityLabel(quality.value));
+const qualityLabel = computed(() => getHighestKnownQualityLabel(displayTrack.value) ?? "");
 
 /** 是否为无损级别（显示图标） */
 const showLosslessIcon = computed(() => isLosslessQuality(quality.value));
