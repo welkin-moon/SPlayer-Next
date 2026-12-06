@@ -217,7 +217,8 @@ export const fetchYTMusicDownloadStream = async (
 ): Promise<Response> => {
   if (!isTrustedAudioStreamUrl(initialUrl))
     throw new Error("Blocked untrusted YouTube Music media URL");
-  const chunkSize = options.chunkSize ?? DEFAULT_RANGE_CHUNK_BYTES;
+  let chunkSize = options.chunkSize ?? DEFAULT_RANGE_CHUNK_BYTES;
+  const minChunkSize = Math.min(chunkSize, 64 * 1024);
   const paceMs = options.paceMs ?? DEFAULT_CHUNK_PACE_MS;
   let activeUrl = initialUrl;
   let meta = streamMetaCache.get(activeUrl);
@@ -250,26 +251,36 @@ export const fetchYTMusicDownloadStream = async (
     streamMeta: YTMusicStreamMeta | undefined,
   ): Promise<{ res: Response; usedUrl: string; headers: Record<string, string> }> => {
     const baseHeaders = buildYTMusicPlaybackHeaders(streamMeta?.clientId);
-    const rangeHeaders = { ...baseHeaders, Range: `bytes=0-${chunkSize - 1}` };
     const candidates = [url];
     let lastStatus = 0;
     let lastError: unknown = new Error("No YouTube Music stream URL provided");
 
     for (const candidate of candidates) {
-      try {
-        const res = await fetchTrustedYTMusicStream(candidate, {
-          headers: rangeHeaders,
-          signal: options.signal,
-        });
-        if (res.ok || res.status === 206) {
-          return { res, usedUrl: candidate, headers: baseHeaders };
+      let attemptSize = chunkSize;
+      while (true) {
+        try {
+          const res = await fetchTrustedYTMusicStream(candidate, {
+            headers: { ...baseHeaders, Range: "bytes=0-" + (attemptSize - 1) },
+            signal: options.signal,
+          });
+          if (res.ok || res.status === 206) {
+            chunkSize = attemptSize;
+            return { res, usedUrl: candidate, headers: baseHeaders };
+          }
+          lastStatus = res.status;
+          await res.body?.cancel().catch(() => {});
+          lastError = new Error("HTTP " + res.status);
+          // Some googlevideo signed URLs accept only 64 KiB bounded requests.
+          // Shrink ordinary byte ranges before classifying a 403 as unavailable.
+          if (res.status === 403 && attemptSize > minChunkSize && !options.refreshUrl) {
+            attemptSize = Math.max(minChunkSize, Math.floor(attemptSize / 2));
+            continue;
+          }
+        } catch (err) {
+          lastError = err;
+          if (options.signal?.aborted) throw err;
         }
-        lastStatus = res.status;
-        await res.body?.cancel().catch(() => {});
-        lastError = new Error(`HTTP ${res.status}`);
-      } catch (err) {
-        lastError = err;
-        if (options.signal?.aborted) throw err;
+        break;
       }
     }
 
@@ -336,14 +347,14 @@ export const fetchYTMusicDownloadStream = async (
         }
         await sleepWithAbort(paceMs, options.signal);
 
-        const chunkEnd = Math.min(nextOffset + chunkSize - 1, total - 1);
+        let chunkEnd = Math.min(nextOffset + chunkSize - 1, total - 1);
         let chunkRes: Response | null = null;
         let chunkErr: unknown;
 
-        for (let attempt = 0; attempt <= MAX_CHUNK_RETRIES; attempt++) {
+        for (let attempt = 0; attempt <= MAX_CHUNK_RETRIES;) {
           try {
             const res = await fetchTrustedYTMusicStream(usedUrl, {
-              headers: { ...baseHeaders, Range: `bytes=${nextOffset}-${chunkEnd}` },
+              headers: { ...baseHeaders, Range: "bytes=" + nextOffset + "-" + chunkEnd },
               signal: options.signal,
             });
             const range = parseContentRange(res.headers.get("content-range"));
@@ -358,11 +369,17 @@ export const fetchYTMusicDownloadStream = async (
               break;
             }
             await res.body?.cancel().catch(() => {});
-            chunkErr = new Error(`HTTP ${res.status}`);
+            chunkErr = new Error("HTTP " + res.status);
+            if (res.status === 403 && chunkSize > minChunkSize) {
+              chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
+              chunkEnd = Math.min(nextOffset + chunkSize - 1, total - 1);
+              continue;
+            }
           } catch (err) {
             chunkErr = err;
             if (options.signal?.aborted) throw err;
           }
+          attempt++;
         }
 
         if (!chunkRes?.body) {
@@ -383,7 +400,7 @@ export const fetchYTMusicDownloadStream = async (
 
 /**
  * 原生引擎 seek 可能使用 bytes=N- 或跨度大于 CDN 上限的请求。
- * 每次只向上游请求 1 MiB 的有界范围，并把连续数据重新包装成标准 206。
+ * 优先 1 MiB，有些 CDN 拒绝时逐级降至 64 KiB，再把数据包装成标准 206。
  */
 export const fetchYTMusicSeekRange = async (
   urls: readonly string[],
@@ -396,7 +413,8 @@ export const fetchYTMusicSeekRange = async (
 ): Promise<Response> => {
   const match = /^bytes=(\d+)-(\d*)$/i.exec(options.range);
   const suffix = /^bytes=-(\d+)$/i.exec(options.range);
-  const chunkSize = options.chunkSize ?? 1024 * 1024;
+  let chunkSize = options.chunkSize ?? 1024 * 1024;
+  const minChunkSize = Math.min(chunkSize, 64 * 1024);
   if (!Number.isSafeInteger(chunkSize) || chunkSize <= 0 || chunkSize > 1024 * 1024) {
     throw new Error("Invalid YouTube Music seek chunk size");
   }
@@ -426,18 +444,43 @@ export const fetchYTMusicSeekRange = async (
     }
     start = Math.max(0, probeRange.total - size);
   }
+  const requestAdaptiveRange = async (
+    offset: number,
+    upperBound: number,
+  ): Promise<{ response: Response; last: number }> => {
+    let last = upperBound;
+    while (true) {
+      try {
+        const response = await fetchTrustedYTMusicStreamWithFallbacks(urls, {
+          method: "GET",
+          headers: { ...options.headers, Range: "bytes=" + offset + "-" + last },
+          signal: options.signal,
+        });
+        return { response, last };
+      } catch (error) {
+        // The multi-URL helper rejects HTTP 403, rather than returning a Response.
+        if (
+          options.signal?.aborted ||
+          !(error instanceof Error) ||
+          error.message !== "HTTP 403" ||
+          chunkSize <= minChunkSize
+        ) {
+          throw error;
+        }
+        chunkSize = Math.max(minChunkSize, Math.floor(chunkSize / 2));
+        last = Math.min(upperBound, offset + chunkSize - 1);
+      }
+    }
+  };
+
   const firstEnd = Math.min(limit ?? Number.MAX_SAFE_INTEGER, start + chunkSize - 1);
-  const first = await fetchTrustedYTMusicStreamWithFallbacks(urls, {
-    method: "GET",
-    headers: { ...options.headers, Range: "bytes=" + start + "-" + firstEnd },
-    signal: options.signal,
-  });
+  const { response: first, last: firstActualEnd } = await requestAdaptiveRange(start, firstEnd);
   const initialRange = parseContentRange(first.headers.get("content-range"));
   if (
     first.status !== 206 ||
     !initialRange ||
     initialRange.start !== start ||
-    initialRange.end > firstEnd ||
+    initialRange.end > firstActualEnd ||
     !first.body
   ) {
     await first.body?.cancel().catch(() => {});
@@ -463,17 +506,13 @@ export const fetchYTMusicSeekRange = async (
       yield* Readable.fromWeb(firstBody as never);
       while (offset <= end) {
         const last = Math.min(end, offset + chunkSize - 1);
-        const response = await fetchTrustedYTMusicStreamWithFallbacks(urls, {
-          method: "GET",
-          headers: { ...options.headers, Range: "bytes=" + offset + "-" + last },
-          signal: options.signal,
-        });
+        const { response, last: actualLast } = await requestAdaptiveRange(offset, last);
         const chunkRange = parseContentRange(response.headers.get("content-range"));
         if (
           response.status !== 206 ||
           !chunkRange ||
           chunkRange.start !== offset ||
-          chunkRange.end > last ||
+          chunkRange.end > actualLast ||
           chunkRange.total !== wholeLength ||
           !response.body
         ) {
@@ -528,7 +567,7 @@ export const fetchYTMusicRelayResponse = async (
     });
   }
   if (!options.range || /^bytes=0-$/i.test(options.range)) {
-    // iOS 签名直链实测仅支持 <= 1 MiB 的有界字节请求。先分片重组，
+    // iOS 签名直链可能仅支持 64 KiB 的有界字节请求。动态缩小分片，
     // 再按原生解码器请求恢复 HTTP Range 语义，避免 RangeUnavailable。
     const stream = await fetchYTMusicDownloadStream(urls[0], {
       signal: options.signal,
