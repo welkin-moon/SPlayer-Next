@@ -7,6 +7,7 @@ import type {
 } from "@shared/types/player";
 import type { Platform } from "@shared/types/platform";
 import type { ContentScope } from "@/types/collection";
+import type { QualityLevel } from "@/utils/quality";
 import type { SongListSortKey, SongListSortPreference } from "@/types/list";
 import type { PersonalFmOptions } from "@shared/types/platform/netease";
 import * as queue from "./queue";
@@ -54,6 +55,8 @@ export const useStatusStore = defineStore(
     const showLyric = ref(true);
     /** 当前播放索引 */
     const playIndex = ref(-1);
+    /** 当前曲目临时指定的音质（不持久化，不影响下一曲默认） */
+    const temporaryQualityLevel = ref<QualityLevel | null>(null);
     /** 循环模式 */
     const repeatMode = ref<RepeatMode>("list");
     /** 随机模式 */
@@ -183,6 +186,7 @@ export const useStatusStore = defineStore(
       showLyric,
       outputDevices,
       playIndex,
+      temporaryQualityLevel,
       repeatMode,
       shuffleMode,
       heartMode,

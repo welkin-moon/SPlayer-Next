@@ -31,7 +31,12 @@ import * as cacheScheduler from "@/services/cacheScheduler";
 import { getDeviceVolume, setDeviceVolume } from "@/services/deviceVolume";
 import { resolveTrackSource, type ResolvedTrackSource } from "@/services/audioSource";
 import { getNeteasePlaybackFallbackChain } from "@/apis/song/netease";
-import { normalizePersistedQualityLevel, type QualityLevel } from "@/utils/quality";
+import {
+  getAvailableQualityLevels,
+  getEffectiveQualityLevel,
+  normalizePersistedQualityLevel,
+  type QualityLevel,
+} from "@/utils/quality";
 import {
   consumePreloadedTrack,
   disposeNextTrackPreload,
@@ -67,6 +72,8 @@ interface LoadRuntimeOptions {
   resolvedMeta?: ResolvedQualityMeta;
   /** 解码起点和短期地址有效期由本次解析结果决定 */
   startPosition?: number;
+  /** 仅本首歌的播放档位覆盖，不修改全局设置 */
+  qualityOverride?: QualityLevel;
   resolved?: ResolvedTrackSource;
   preservePlayback?: boolean;
 }
@@ -301,6 +308,7 @@ const markRetryableSourceFailure = (
   resolved: ResolvedTrackSource,
   retry: SourceRetryState,
   track: Track,
+  preferredLevel?: QualityLevel,
 ): boolean => {
   if (resolved.provider === "download" && !retry.skipDownloaded) {
     retry.skipDownloaded = true;
@@ -312,7 +320,9 @@ const markRetryableSourceFailure = (
   }
   if (resolved.provider === "official" && !retry.skipOfficialOnline) {
     if (track.source === "netease") {
-      const requested = normalizePersistedQualityLevel(useSettingsStore().player.songLevel);
+      const requested = normalizePersistedQualityLevel(
+        preferredLevel ?? useSettingsStore().player.songLevel,
+      );
       const grades = getNeteasePlaybackFallbackChain(requested);
       const actual = retry.qualityOverride ?? resolved.resolvedMeta?.qualityLevel ?? requested;
       const index = grades.indexOf(actual);
@@ -370,6 +380,7 @@ const loadTrackSourceWithFallback = async (
     skipDownloaded: options.failedProvider === "download",
     skipCache: options.failedProvider === "cache",
     skipOfficialOnline: false,
+    qualityOverride: options.qualityOverride,
     skippedPluginIds: new Set(),
   };
   let initial = options.resolved;
@@ -433,7 +444,7 @@ const loadTrackSourceWithFallback = async (
     if (
       !result.error ||
       !isSkippableError(result.error) ||
-      !markRetryableSourceFailure(resolved, retry, track)
+      !markRetryableSourceFailure(resolved, retry, track, options.qualityOverride)
     )
       return lastFailure;
   }
@@ -466,11 +477,13 @@ const loadTrack = async (
   const myToken = invalidatePlaybackOperation();
   const { transitionResult, restart } = options;
   playRequested = autoPlay;
+  useStatusStore().temporaryQualityLevel = options.qualityOverride ?? null;
   stoppedByUser = false;
   activeSourceProvider = undefined;
   lastFailureGeneration = undefined;
   // 消费预载结果
-  const preloaded = transitionResult ? null : consumePreloadedTrack(track);
+  const preloaded =
+    transitionResult || options.qualityOverride ? null : consumePreloadedTrack(track);
   // 乐观更新
   const media = useMediaStore();
   media.setTrack(track);
@@ -524,6 +537,7 @@ const loadTrack = async (
  * @param position - 换源后恢复的展示位置
  * @param failedProvider - 应跳过的损坏磁盘音源类型
  * @param restart - 是否为新一轮单曲重播
+ * @param qualityOverride - 指定单曲音质；null 表示恢复全局默认档位
  * @returns 是否成功加载或由新的播放操作接管
  */
 export const reloadCurrentTrack = async (
@@ -531,11 +545,13 @@ export const reloadCurrentTrack = async (
   position = Math.round(playback.getCurrentTime()),
   failedProvider?: ResolvedTrackSource["provider"],
   restart = false,
+  qualityOverride?: QualityLevel | null,
 ): Promise<boolean> => {
   const media = useMediaStore();
   const track = media.track;
   if (!track || track.source === "local") return false;
   const status = useStatusStore();
+  if (qualityOverride !== undefined) status.temporaryQualityLevel = qualityOverride;
   playRequested = forcePlay ?? (status.trackLoading ? playRequested : status.isPlaying) ?? false;
   // 抢占加载令牌，与 loadTrack 互相取消
   invalidatePlaybackOperation();
@@ -548,6 +564,7 @@ export const reloadCurrentTrack = async (
     failedProvider,
     preservePlayback: !restart,
     refreshing: true,
+    qualityOverride: status.temporaryQualityLevel ?? undefined,
   });
   // 被更新的加载接管：由它负责结果，不算本次失败
   if (loaded.status === "cancelled") return true;
@@ -730,6 +747,7 @@ export const play = async (): Promise<void> => {
     const position = status.position < status.duration ? status.position : 0;
     await loadTrack(status.currentTrack, status.currentPlaybackContext, true, {
       startPosition: position || undefined,
+      qualityOverride: status.temporaryQualityLevel ?? undefined,
     });
     return;
   }
@@ -1559,6 +1577,35 @@ export const playNow = async (item: Track, context?: PlaybackContext): Promise<v
   status.fmMode = false;
   status.playIndex = insertToQueue(item, undefined, context);
   await loadTrack(item, context);
+};
+
+/**
+ * 以指定音质播放单首在线曲目，不修改全局默认音质。
+ * 当前曲目原位热切换、保留时间进度；其他曲目插入队列并按本次音质取址。
+ */
+export const playAtQuality = async (
+  item: Track,
+  quality: QualityLevel,
+  context?: PlaybackContext,
+): Promise<boolean> => {
+  if (isLanClient() || item.cloud || item.source === "local" || item.source === "streaming") {
+    return false;
+  }
+  const level = getEffectiveQualityLevel(quality, item.source);
+  if (!getAvailableQualityLevels(item.source).includes(level)) return false;
+  const media = useMediaStore();
+  const status = useStatusStore();
+  if (media.track && isSameTrackIdentity(media.track, item) && status.currentSource) {
+    return reloadCurrentTrack(true, undefined, undefined, false, level);
+  }
+  status.fmMode = false;
+  status.playIndex = insertToQueue(item, undefined, context);
+  await loadTrack(item, context, true, { qualityOverride: level });
+  return (
+    !!status.currentSource &&
+    !!useMediaStore().track &&
+    isSameTrackIdentity(useMediaStore().track!, item)
+  );
 };
 
 /**

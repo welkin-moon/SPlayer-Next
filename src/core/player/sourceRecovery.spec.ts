@@ -131,6 +131,45 @@ afterEach(() => {
 });
 
 describe("在线歌曲暂停后地址失效恢复", () => {
+  it("同一首网易云歌曲从右键指定 Master，应热切换而不从头播放或改变全局设置", async () => {
+    expect(await player.playAtQuality(tracks[0]!, "jymaster")).toBe(true);
+    expect(mocks.request.mock.calls[0]?.[1]).toMatchObject({ id: "current", level: "jymaster" });
+    expect(mocks.load).toHaveBeenLastCalledWith(
+      newUrl,
+      expect.objectContaining({
+        autoPlay: true,
+        startPosition: resumePosition,
+        preservePlayback: true,
+      }),
+    );
+    expect(media.track?.id).toBe("current");
+    expect(status.temporaryQualityLevel).toBe("jymaster");
+    expect(status.position).toBe(resumePosition);
+
+    // 后续音源故障续播也继续使用本曲明确指定的 Master 档位。
+    mocks.request.mockClear();
+    await events.handleEvent(sourceFailure);
+    expect(mocks.request.mock.calls[0]?.[1].level).toBe("jymaster");
+  });
+
+  it("指定 Hi-Res 播放新曲后下一首恢复默认音质，不污染全局偏好", async () => {
+    expect(await player.playAtQuality(tracks[1]!, "hi-res")).toBe(true);
+    expect(media.track?.id).toBe("next");
+    expect(mocks.request.mock.calls[0]?.[1]).toMatchObject({ id: "next", level: "hires" });
+    expect(status.playIndex).toBeGreaterThanOrEqual(0);
+    mocks.request.mockClear();
+    await player.nextTrack();
+    expect(status.temporaryQualityLevel).toBeNull();
+    expect(mocks.request.mock.calls[0]?.[1]).toMatchObject({ level: "exhigh" });
+  });
+
+  it("切换全局音质时清除本曲临时覆盖", async () => {
+    expect(await player.playAtQuality(tracks[0]!, "jymaster")).toBe(true);
+    mocks.request.mockClear();
+    expect(await player.reloadCurrentTrack(true, undefined, undefined, false, null)).toBe(true);
+    expect(mocks.request.mock.calls[0]?.[1]?.level).toBe("exhigh");
+  });
+
   it("网易云音频在 18 秒内没有真实解码进度时重新取址并从原进度续播", async () => {
     expect(await player.reloadCurrentTrack(true)).toBe(true);
     const initialLoads = mocks.load.mock.calls.length;
