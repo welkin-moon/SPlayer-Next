@@ -7,6 +7,10 @@ export interface SSelectOption {
   label: string;
   /** 可选右侧辅助提示（如文件大小） */
   hint?: string;
+  /** 单条选项已知的音频规格 */
+  specs?: string;
+  /** 此音质的下载任务已经完成 */
+  downloaded?: boolean;
   /** 单条选项的内联样式 */
   style?: StyleValue;
 }

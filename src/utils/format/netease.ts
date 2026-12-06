@@ -8,6 +8,7 @@ import type {
 } from "@shared/types/player";
 import type { UserSubcount } from "@/types/user";
 import type { NeteaseSong } from "@shared/types/platform/netease";
+import type { OnlineQualityLevel } from "@shared/types/plugin";
 
 /** NCM mark 位标识中的脏标（1 << 20） */
 const NETEASE_EXPLICIT_MARK = 1 << 20;
@@ -54,6 +55,32 @@ const extractQualitySizes = (song: NeteaseSong): QualityFileSizes | undefined =>
   if (song.sq?.size && song.sq.size > 0) sizes.lossless = song.sq.size;
   if (song.hr?.size && song.hr.size > 0) sizes["hi-res"] = song.hr.size;
   return Object.keys(sizes).length > 0 ? sizes : undefined;
+};
+
+/** 目录音频元数据只包含码率与采样率，位深、声道留待真实音频解码确认。 */
+const extractQualitySpecs = (
+  song: NeteaseSong,
+): Partial<Record<OnlineQualityLevel, AudioQuality>> | undefined => {
+  const entries = [
+    ["lq", song.l, "mp3"],
+    ["sq", song.m, "mp3"],
+    ["hq", song.h, "mp3"],
+    ["lossless", song.sq, "flac"],
+    ["hi-res", song.hr, "flac"],
+  ] as const;
+  const specs: Partial<Record<OnlineQualityLevel, AudioQuality>> = {};
+  for (const [level, source, codec] of entries) {
+    if (!source) continue;
+    specs[level] = {
+      sampleRate: source.sr ?? 0,
+      bitRate: source.br ?? 0,
+      bitsPerSample: 0,
+      channels: 0,
+      codec,
+      level,
+    };
+  }
+  return Object.keys(specs).length ? specs : undefined;
 };
 
 /**
@@ -141,6 +168,7 @@ export const songToTrack = (song: NeteaseSong): Track => {
   const comment = aliasList?.find((s) => s?.trim()) ?? undefined;
   const audio = pickQuality(song);
   const qualitySizes = extractQualitySizes(song);
+  const qualitySpecs = extractQualitySpecs(song);
   const year = parsePublishYear(song.publishTime ?? album?.publishTime);
   const track = song.no && song.no > 0 ? song.no : undefined;
   return {
@@ -161,6 +189,7 @@ export const songToTrack = (song: NeteaseSong): Track => {
     fileSize: audio?.fileSize,
     quality: audio?.quality,
     qualitySizes,
+    qualitySpecs,
     fee: song.fee,
     explicit: song.mark != null && (song.mark & NETEASE_EXPLICIT_MARK) !== 0 ? true : undefined,
     cloud: song.pc != null ? true : undefined,

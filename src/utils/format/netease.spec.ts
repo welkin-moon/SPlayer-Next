@@ -81,5 +81,18 @@ describe("NCM歌曲音质档位与体积提取", () => {
       lossless: 28_000_000,
       "hi-res": 65_000_000,
     });
+    expect(track.qualitySpecs?.hq).toMatchObject({
+      sampleRate: 44100,
+      bitRate: 320000,
+      codec: "mp3",
+      bitsPerSample: 0,
+    });
+    expect(track.qualitySpecs?.["hi-res"]).toMatchObject({
+      sampleRate: 96000,
+      bitRate: 2400000,
+      codec: "flac",
+      bitsPerSample: 0,
+    });
+    expect(track.qualitySpecs?.jymaster).toBeUndefined();
   });
 });

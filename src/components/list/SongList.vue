@@ -966,7 +966,7 @@ defineExpose({
                     >
                       {{
                         item.availableMaster
-                          ? t("quality.masterAvailable")
+                          ? t("settings.songLevel.jymaster")
                           : getQualityLabel(item.quality)
                       }}
                     </STag>

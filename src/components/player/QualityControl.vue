@@ -1,13 +1,18 @@
 <script setup lang="ts">
 import type { SSelectOption } from "@/components/ui/SSelect.vue";
 import {
+  formatBitDepth,
+  formatBitRate,
   formatQualitySizeHint,
+  formatSampleRate,
   getAvailableQualityLevels,
   getEffectiveQualityLevel,
   getQualityLabel,
+  getQualityLevel,
   type QualityLevel,
 } from "@/utils/quality";
 import { useMediaStore } from "@/stores/media";
+import { useDownloadStore } from "@/stores/download";
 import { useSettingsStore } from "@/stores/settings";
 import { useStatusStore } from "@/stores/status";
 import * as player from "@/core/player";
@@ -17,7 +22,9 @@ withDefaults(defineProps<{ cover?: boolean }>(), { cover: false });
 
 const { t } = useI18n();
 const media = useMediaStore();
+const downloads = useDownloadStore();
 const settings = useSettingsStore();
+onMounted(() => void downloads.init());
 const status = useStatusStore();
 
 /** 下拉框是否展开，展开时禁用悬浮音质卡片避免重叠 */
@@ -35,14 +42,37 @@ const activeSongLevel = computed(() =>
   getEffectiveQualityLevel(settings.player.songLevel, media.track?.source),
 );
 
-/** 音质偏好下拉选项（按音源能力过滤，已知档位体积时附带文件大小提示） */
+/** 音质菜单仅显示目录或播放引擎真实已知的规格，不猜测未公开的位深和体积。 */
 const qualityOptions = computed<SSelectOption[]>(() =>
   getAvailableQualityLevels(media.track?.source, "asc").map((level) => {
     const hint = formatQualitySizeHint(media.track, level);
+    const active = media.detail?.quality;
+    const spec =
+      active && getQualityLevel(active) === level ? active : media.track?.qualitySpecs?.[level];
+    const specs = spec
+      ? [
+          spec.codec && spec.codec !== "unknown" ? spec.codec.toUpperCase() : "",
+          spec.sampleRate > 0 ? formatSampleRate(spec.sampleRate) : "",
+          spec.bitsPerSample > 0 ? formatBitDepth(spec.bitsPerSample) : "",
+          spec.bitRate > 0 ? formatBitRate(spec.bitRate) : "",
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : "";
+    const downloaded = downloads.historyTasks.some(
+      (task) =>
+        task.status === "done" &&
+        Boolean(task.filePath) &&
+        task.track.source === media.track?.source &&
+        task.track.id === media.track?.id &&
+        task.qualityLevel === level,
+    );
     return {
       value: level,
       label: t(`settings.songLevel.${level}`),
       ...(hint ? { hint } : {}),
+      ...(specs ? { specs } : {}),
+      ...(downloaded ? { downloaded: true } : {}),
     };
   }),
 );
@@ -78,6 +108,7 @@ const openAudioInfo = (): void => {
       :options="qualityOptions"
       side="top"
       :side-offset="8"
+      :min-width="280"
       :cover="cover"
       @update:model-value="onQualityChange"
       @update:open="selectOpen = $event"
