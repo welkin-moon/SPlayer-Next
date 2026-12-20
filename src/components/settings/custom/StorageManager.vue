@@ -4,6 +4,7 @@ import { toast } from "@/composables/useToast";
 import { dialog } from "@/composables/useDialog";
 import { usePlaylistStore } from "@/stores/playlist";
 import { useSettingsStore } from "@/stores/settings";
+import { useThemeStore } from "@/stores/theme";
 import { APP_VERSION } from "@/utils/config";
 import {
   mergeRestoredSettingsState,
@@ -47,6 +48,8 @@ const running = ref<ActionKey | null>(null);
 const SETTINGS_STORE_KEY = "settings";
 const THEME_STORE_KEY = "theme";
 const STATUS_STORE_KEY = "status";
+/** 用 store ID 定位渲染端偏好的持久化数据 */
+const preferenceStores = { settings: useSettingsStore(), theme: useThemeStore() };
 
 const exportDialogOpen = ref(false);
 const exporting = ref(false);
@@ -116,6 +119,8 @@ const confirmExport = async (): Promise<void> => {
   if (exporting.value) return;
   exporting.value = true;
   try {
+    preferenceStores.settings.$persist();
+    preferenceStores.theme.$persist();
     const renderer: ConfigBackupRendererPayload = {};
     const settingsRaw = readPersistedJson(SETTINGS_STORE_KEY);
     if (settingsRaw && typeof settingsRaw === "object" && !Array.isArray(settingsRaw)) {
@@ -176,7 +181,7 @@ const confirmRestore = async (): Promise<void> => {
   if (!pending || restoring.value) return;
   restoring.value = true;
   try {
-    await window.api.config.replaceAll(pending.data.main, {
+    await preferenceStores.settings.restoreSystem(pending.data.main, {
       portable: pending.data.portable,
     });
 
@@ -186,11 +191,17 @@ const confirmRestore = async (): Promise<void> => {
         pending.data.renderer.settings,
         pending.data.portable,
       );
+      preferenceStores.settings.$reset();
       localStorage.setItem(SETTINGS_STORE_KEY, JSON.stringify(mergedSettings));
+      preferenceStores.settings.$hydrate();
+      preferenceStores.settings.$persist();
     }
 
     if (pending.data.renderer.theme) {
+      preferenceStores.theme.$reset();
       localStorage.setItem(THEME_STORE_KEY, JSON.stringify(pending.data.renderer.theme));
+      preferenceStores.theme.$hydrate();
+      preferenceStores.theme.$persist();
     }
 
     if (pending.data.renderer.status) {
@@ -203,50 +214,44 @@ const confirmRestore = async (): Promise<void> => {
 
     importDialogOpen.value = false;
     await window.api.system.relaunch();
-  } catch {
+  } catch (error) {
+    console.error("[settings] restore backup failed", error);
     toast.error(t("settings.restore.failed"));
   } finally {
     restoring.value = false;
   }
 };
 
-/** 重置设置 */
-const handleResetSettings = async (): Promise<void> => {
+/**
+ * 持久化默认偏好后重启，让启动时读取的配置一并生效
+ * @param key - 重置设置或清除全部数据
+ */
+const handleReset = async (key: "resetSettings" | "resetAll"): Promise<void> => {
   const confirmed = await dialog.confirm({
-    title: t("settings.resetSettings.confirmTitle"),
-    content: t("settings.resetSettings.confirmDesc"),
-    type: "warning",
+    title: t(`settings.${key}.confirmTitle`),
+    content: t(`settings.${key}.confirmDesc`),
+    type: key === "resetAll" ? "error" : "warning",
   });
   if (!confirmed) return;
-  const settingsStore = useSettingsStore();
-  settingsStore.$reset();
-  await window.api.config.reset();
-  toast.success(t("settings.resetSettings.done"));
-};
-
-/** 清除全部数据 */
-const handleResetAll = async (): Promise<void> => {
-  const confirmed = await dialog.confirm({
-    title: t("settings.resetAll.confirmTitle"),
-    content: t("settings.resetAll.confirmDesc"),
-    type: "error",
-  });
-  if (!confirmed) return;
-  const stores = ["playlists", "queue", "library"];
-  await Promise.all(
-    stores.map((name) => localforage.createInstance({ name: "splayer", storeName: name }).clear()),
-  );
-  const settingsStore = useSettingsStore();
-  settingsStore.$reset();
-  await window.api.config.reset();
-  const playlistStore = usePlaylistStore();
-  await playlistStore.clear();
-  toast.success(t("settings.resetAll.done"));
+  await preferenceStores.settings.resetSystem();
+  if (key === "resetAll") {
+    await Promise.all(
+      ["playlists", "queue", "library"].map((name) =>
+        localforage.createInstance({ name: "splayer", storeName: name }).clear(),
+      ),
+    );
+    await usePlaylistStore().clear();
+  }
+  for (const store of Object.values(preferenceStores)) {
+    store.$reset();
+    store.$persist();
+  }
+  await window.api.system.relaunch();
 };
 
 /**
- * 按 key 分发并互斥执行操作
- * @param key - 操作标识
+ * 互斥执行存储操作，失败时保留界面并显示反馈
+ * @param key - 用户选择的操作
  */
 const runAction = async (key: ActionKey): Promise<void> => {
   if (key === "backup") {
@@ -257,8 +262,11 @@ const runAction = async (key: ActionKey): Promise<void> => {
   running.value = key;
   try {
     if (key === "restore") await handleRestore();
-    else if (key === "resetSettings") await handleResetSettings();
-    else await handleResetAll();
+    else await handleReset(key);
+  } catch (error) {
+    console.error("[settings] storage action failed", key, error);
+    const message = key === "restore" ? "settings.restore.failed" : "settings.saveFailed";
+    toast.error(t(message));
   } finally {
     running.value = null;
   }

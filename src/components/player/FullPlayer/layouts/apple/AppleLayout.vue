@@ -33,7 +33,11 @@ const toggleLyric = (): void => {
 <template>
   <PlayerTopBar />
   <!-- 收起把手 -->
-  <div class="app-no-drag absolute top-4 left-1/2 -translate-x-1/2 z-20">
+  <div
+    class="app-no-drag absolute top-4 left-1/2 -translate-x-1/2 z-20"
+    @mouseenter="onBarEnter"
+    @mouseleave="onBarLeave"
+  >
     <SButton
       type="cover"
       variant="ghost"
@@ -53,6 +57,8 @@ const toggleLyric = (): void => {
     >
       <div
         class="apple-info-box w-[min(46vh,38vw)] max-w-full flex flex-col gap-[clamp(10px,3.2vh,32px)]"
+        @mouseenter="onBarEnter"
+        @mouseleave="onBarLeave"
       >
         <PlayerCover
           class="w-full aspect-square rounded-xl shadow-[0_16px_40px_rgba(0,0,0,0.3)] transition-shadow duration-500 ease-out"

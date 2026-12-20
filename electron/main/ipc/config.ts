@@ -37,6 +37,7 @@ export const registerConfigIpc = (): void => {
     pruneLocalLyricRepos();
     syncUpdateChannel();
     refreshPowerBlocker();
+    return store.store;
   });
 
   /** 替换整盘配置 */
@@ -49,6 +50,7 @@ export const registerConfigIpc = (): void => {
       pruneLocalLyricRepos();
       syncUpdateChannel();
       refreshPowerBlocker();
+      return store.store;
     },
   );
 

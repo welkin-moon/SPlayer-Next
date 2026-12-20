@@ -4,7 +4,10 @@ import type { PlaybackQueueSnapshot, RendererPlaybackSettings } from "@shared/ty
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { electronAPI } from "@electron-toolkit/preload";
 import type {
+  ConfigApi,
+  DesktopLyricSettings,
   DesktopWidgetSettings,
+  DynamicIslandSettings,
   ExternalApiStatus,
   McpStatus,
   TaskbarLyricSettings,
@@ -56,7 +59,7 @@ import type {
   AutoMixComponentStatus,
   AutoMixComponentId,
   AutoMixPrepareOptions,
-  TransitionMode,
+  PlaybackTransitionMode,
 } from "@shared/types/automix";
 
 /** 订阅主进程推送的事件 */
@@ -117,7 +120,7 @@ const api = {
     importFromFile: (): Promise<ConfigImportResult> => ipcRenderer.invoke("config:importFromFile"),
     onChanged: (callback: (payload: { keyPath: string; value: unknown }) => void) =>
       subscribe<{ keyPath: string; value: unknown }>("config:changed", callback),
-  },
+  } satisfies ConfigApi,
   player: {
     /**
      * 请求主进程准备下一曲的原生槽位
@@ -157,7 +160,7 @@ const api = {
       remainingMs: number,
       preference: TransitionPreference,
       options: LoadOptions,
-      mode?: TransitionMode,
+      mode?: PlaybackTransitionMode,
     ) =>
       ipcRenderer.invoke(
         "player:transitionPrepared",
@@ -363,6 +366,7 @@ const api = {
     removeScanDir: (dir: string) => ipcRenderer.invoke("library:removeScanDir", dir),
     // 获取已配置的扫描目录
     getScanDirs: () => ipcRenderer.invoke("library:getScanDirs"),
+    getScannedFolders: () => ipcRenderer.invoke("library:getScannedFolders"),
     // 删除曲目文件并从数据库移除
     deleteTracks: (paths: string[]) => ipcRenderer.invoke("library:deleteTracks", paths),
     // 读取本地文件的可编辑标签
@@ -458,7 +462,7 @@ const api = {
   },
   desktopLyric: {
     // 订阅桌面歌词配置变化
-    onConfigChange: (callback: (config: unknown) => void) =>
+    onConfigChange: (callback: (config: DesktopLyricSettings) => void) =>
       subscribe("desktopLyric:configChange", callback),
     // 将窗口高度锁定到指定像素
     setHeight: (height: number) => ipcRenderer.invoke("desktopLyric:setHeight", height),
@@ -478,7 +482,7 @@ const api = {
   },
   dynamicIsland: {
     // 订阅灵动岛配置变化
-    onConfigChange: (callback: (config: unknown) => void) =>
+    onConfigChange: (callback: (config: DynamicIslandSettings) => void) =>
       subscribe("dynamicIsland:configChange", callback),
     // 拖拽移动；只传位置，尺寸由主进程权威写回
     move: (x: number, y: number) => ipcRenderer.send("dynamicIsland:move", x, y),
@@ -540,6 +544,8 @@ const api = {
     pickAndInstall: () => ipcRenderer.invoke("plugin:pickAndInstall"),
     // 从远端 URL 下载并导入
     installFromUrl: (url: string) => ipcRenderer.invoke("plugin:installFromUrl", url),
+    installFromMarket: (id: string, version: string) =>
+      ipcRenderer.invoke("plugin:installFromMarket", id, version),
     // 卸载
     uninstall: (id: string) => ipcRenderer.invoke("plugin:uninstall", id),
     // 启用/禁用

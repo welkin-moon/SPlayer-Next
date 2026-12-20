@@ -62,7 +62,7 @@ import type {
 import type { MediaEvent } from "@splayer/media-ctrl";
 import { JsPlayerEvent } from "@splayer/audio-engine";
 import type { JsMusicMetadata } from "@splayer/audio-engine";
-import type { AutoMixPrepareOptions, TransitionMode } from "@shared/types/automix";
+import type { AutoMixPrepareOptions, PlaybackTransitionMode } from "@shared/types/automix";
 import { canAutoMix } from "@main/services/automix/planner";
 
 type AudioEngineModule = typeof import("@splayer/audio-engine");
@@ -237,6 +237,8 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
         break;
       }
       case "position": {
+        // 暂停/停止后位置定时线程可能仍有滞后事件在回调队列中，忽略非播放态的过期位置
+        if (inst.getStatus().state !== "playing") break;
         const posMs = toDisplayPositionMs(toMs(event.position ?? 0));
         const durMs = toDisplayDurationMs(toMs(event.duration ?? 0));
         const endPosition = toDisplayPositionMs(
@@ -276,7 +278,9 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
                 ? "持续低能量"
                 : event.transitionReason === "planned"
                   ? "AutoMix 计划落点"
-                  : "最迟交接边界",
+                  : event.transitionReason === "eof"
+                    ? "当前曲播放结束"
+                    : "最迟交接边界",
             plannedFadeSeconds: event.transitionFadeSeconds,
           });
         }
@@ -284,7 +288,12 @@ const registerNativeEvents = (inst: InstanceType<AudioEngineModule["AudioPlayer"
           type: "transition",
           data: {
             active: event.transitionActive ?? false,
-            mode: event.transitionMode === "automix" ? "automix" : "crossfade",
+            mode:
+              event.transitionMode === "automix"
+                ? "automix"
+                : event.transitionMode === "gapless"
+                  ? "gapless"
+                  : "crossfade",
           },
         } as const;
         sendToMain("player:event", transitionEvent);
@@ -371,9 +380,10 @@ const completeTrackLoad = (
   setCurrentTransitionRange(startMs, startMs + durationMs, source);
   const displayTitle =
     authoritative?.title ?? (meta.title || source.split(/[/\\]/).pop() || source);
-  const displayArtists = authoritative
-    ? (authoritative.artists ?? [])
-    : parseArtists(meta.artist ?? "");
+  const artists = authoritative?.artists?.length
+    ? authoritative.artists
+    : parseArtists(meta.artist ?? "", isRemote ? undefined : store.get("library.artistSeparators"));
+  const displayArtists = authoritative ? (authoritative.artists ?? []) : artists;
   const displayAlbum = authoritative?.album?.name ?? parseAlbum(meta.album ?? "")?.name ?? "";
   const localCover = isRemote ? null : (getPlayer().getCoverRaw() ?? null);
   const artistText = formatArtists(displayArtists);
@@ -433,9 +443,7 @@ const completeTrackLoad = (
       },
       mediaInfo: {
         title: meta.title || displayTitle,
-        artists: authoritative?.artists?.length
-          ? authoritative.artists
-          : parseArtists(meta.artist ?? ""),
+        artists,
         album: authoritative?.album ?? parseAlbum(meta.album ?? ""),
         duration: durationMs,
         cover: isRemote ? undefined : toCacheUrl(meta.cover),
@@ -478,7 +486,7 @@ export const registerPlayerIpc = (): void => {
       remainingMs: number,
       preference: TransitionPreference,
       options: LoadOptions = {},
-      mode: TransitionMode = "crossfade",
+      mode: PlaybackTransitionMode = "crossfade",
     ) => {
       const seq = loadSeq;
       const current = getPlayer();
@@ -499,24 +507,26 @@ export const registerPlayerIpc = (): void => {
         playerLog.info("开始寻找曲尾交接点", {
           to: options.meta?.title,
           preference,
+          mode,
           remainingMs: Math.round(remainingMs),
         });
-        const endMs = getTransitionEndMs(
-          activeCueRange
-            ? activeCueRange.startMs + activeCueRange.durationMs
-            : toMs(current.getDuration()),
-          toMs(current.getPosition()),
-          current.getSpeed(),
-        );
+        const fallbackEndMs = activeCueRange
+          ? activeCueRange.startMs + activeCueRange.durationMs
+          : toMs(current.getDuration());
+        const endMs =
+          mode === "gapless"
+            ? fallbackEndMs
+            : getTransitionEndMs(fallbackEndMs, toMs(current.getPosition()), current.getSpeed());
         const remainingSeconds =
           Math.max(0, endMs - toMs(current.getPosition())) / 1000 / current.getSpeed();
+        const currentEndSeconds = mode === "gapless" && !activeCueRange ? undefined : endMs / 1000;
         const meta = await current.transitionToPrepared(
           id,
           source,
           remainingSeconds,
           preference,
           options.meta?.cueEndMs == null ? undefined : options.meta.cueEndMs / 1000,
-          endMs / 1000,
+          currentEndSeconds,
           automix
             ? {
                 outStartSeconds: automix.outStartMs / 1000,
@@ -530,12 +540,14 @@ export const registerPlayerIpc = (): void => {
                 })),
               }
             : undefined,
+          mode === "gapless" ? true : undefined,
         );
         if (seq !== loadSeq || current !== getPlayer()) return { success: false };
         if (!meta) {
           playerLog.info("交叉过渡未启动，等待正常切歌");
           return { success: false };
         }
+        playerLog.info("曲尾交接已接续", { to: options.meta?.title, mode });
         activeCueRange = cueRangeFromTrack(options.meta);
         activeRefreshAt = undefined;
         streamingServerId =
@@ -578,6 +590,11 @@ export const registerPlayerIpc = (): void => {
       } catch (error) {
         cancelPreparedTrack(id);
         if (seq !== loadSeq || current !== getPlayer()) return { success: false };
+        playerLog.warn("曲尾交接失败，转为正常切歌", {
+          mode,
+          source,
+          error: error instanceof Error ? error.message : String(error),
+        });
         return fail(ErrorCode.UNKNOWN, error);
       }
     },
@@ -585,8 +602,10 @@ export const registerPlayerIpc = (): void => {
   // 注册实例创建/重建时的回调
   onPlayerCreated(registerNativeEvents);
   onPlayerCreated(startDeviceMonitoring);
-  // 启动时同步独占模式开关到引擎（默认共享，无需处理）
+  // 创建或重建实例时同步由主进程维护的输出模式和渐变时长
   onPlayerCreated((inst) => {
+    const { fadeEnabled, fadeDuration } = store.get("player");
+    inst.setFadeDuration(fadeEnabled ? fadeDuration : 0);
     if (store.get("player.audioOutputMode") === "exclusive") {
       inst.setExclusiveMode(true).catch((error) => {
         playerLog.warn("应用独占模式配置失败:", error);
@@ -600,6 +619,7 @@ export const registerPlayerIpc = (): void => {
     }
     cancelPendingReinit();
     const autoPlay = options.autoPlay ?? true;
+    playerLog.info("加载音频源", { title: options.meta?.title, preparedId: options.preparedId });
     const authoritative = options.meta ?? null;
     const cueRange = cueRangeFromTrack(authoritative);
     const preparedAutoMix = options.preparedId

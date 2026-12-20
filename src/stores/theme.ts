@@ -12,6 +12,8 @@ import {
 /** 主题模式循环顺序 */
 const MODE_CYCLE: ThemeMode[] = ["light", "dark", "system"];
 
+const defaultImageBackground: ImageBackgroundConfig = { src: "", blur: 0, dim: 0.4, scale: 1.2 };
+
 export const useThemeStore = defineStore(
   "theme",
   () => {
@@ -28,12 +30,7 @@ export const useThemeStore = defineStore(
     /** 外观风格 */
     const appearanceStyle = ref<AppearanceStyle>("solid");
     /** 图片背景配置 */
-    const imageBackground = reactive<ImageBackgroundConfig>({
-      src: "",
-      blur: 0,
-      dim: 0.4,
-      scale: 1.2,
-    });
+    const imageBackground = reactive<ImageBackgroundConfig>({ ...defaultImageBackground });
     const backgroundFailure = ref<"file" | "video">();
     /** 从背景图提取的主色 */
     const imageBackgroundColor = ref<string | null>(null);
@@ -106,14 +103,26 @@ export const useThemeStore = defineStore(
       source.value = newSource;
     };
 
+    /** 恢复主题偏好和背景的默认状态 */
+    const $reset = (): void => {
+      mode.value = "system";
+      source.value = "default";
+      customColor.value = DEFAULT_PRIMARY;
+      globalTint.value = false;
+      appearanceStyle.value = "solid";
+      Object.assign(imageBackground, defaultImageBackground);
+      imageBackgroundColor.value = null;
+      backgroundFailure.value = undefined;
+    };
+
     /**
-     * 仅从静态图片提取背景主色，丢弃替换前发起的取色结果
+     * 仅从静态图片提取背景主色，丢弃背景切换或重置前发起的取色结果
      * @param src - 当前背景地址
      */
     const refreshImageColor = async (src: string): Promise<void> => {
       const color =
         parseBackgroundUrl(src)?.kind === "image" ? await extractColorFromImageUrl(src) : null;
-      if (imageBackground.src === src) imageBackgroundColor.value = color;
+      if (src === imageBackground.src) imageBackgroundColor.value = color;
     };
 
     /** 初始化 */
@@ -156,6 +165,7 @@ export const useThemeStore = defineStore(
       setCustomColor,
       setSource,
       init,
+      $reset,
     };
   },
   {
