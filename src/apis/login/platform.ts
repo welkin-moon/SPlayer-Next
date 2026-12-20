@@ -12,12 +12,13 @@ import { fetchYTMusicLoginStatus, logoutYTMusic, setYTMusicCookie } from "./ytmu
 export type QrLoginState = "expired" | "waiting" | "scanned" | "success";
 
 export interface QrLoginAdapter {
-  create: () => Promise<{ key: string; content: string }>;
+  create: (signal: AbortSignal) => Promise<{ key: string; content: string }>;
   check: (key: string) => Promise<{
     state: QrLoginState;
     nickname?: string;
     avatarUrl?: string;
   }>;
+  commit?: (key: string) => Promise<PlatformProfile>;
 }
 
 export interface QrLoginOption {
@@ -27,11 +28,9 @@ export interface QrLoginOption {
 }
 
 export interface PlatformAccountAdapter {
-  displayName: string;
   userIdLabel: string;
   fetchProfile: () => Promise<PlatformProfile | null>;
   logout: () => Promise<void>;
-  openWebLogin?: () => Promise<boolean>;
   setCookie?: (cookie: string) => Promise<boolean>;
   /** Cookie 登录弹窗中展示的额外指引文案 i18n 键 */
   cookieHintKey?: string;
@@ -41,7 +40,6 @@ export interface PlatformAccountAdapter {
 
 const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
   qqmusic: {
-    displayName: "QM",
     userIdLabel: "UIN",
     fetchProfile: fetchQQMusicLoginStatus,
     logout: logoutQQMusic,
@@ -61,7 +59,6 @@ const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
     ],
   },
   kugou: {
-    displayName: "KG",
     userIdLabel: "ID",
     fetchProfile: fetchKugouLoginStatus,
     logout: logoutKugou,
@@ -69,7 +66,6 @@ const adapters: Partial<Record<Platform, PlatformAccountAdapter>> = {
     qrLogin: kugouQrLoginAdapter,
   },
   ytmusic: {
-    displayName: "YTM",
     userIdLabel: "Handle",
     fetchProfile: fetchYTMusicLoginStatus,
     logout: logoutYTMusic,

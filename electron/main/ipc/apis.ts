@@ -4,7 +4,7 @@ import { ipcMain } from "electron";
 import { clearNeteaseCookies, mergeNeteaseCookies } from "@main/apis/netease";
 import { cookieToJson } from "@main/apis/netease/core/cookie";
 import { clearQQMusicCookies, mergeQQMusicCookies } from "@main/apis/qqmusic";
-import { clearKugouSession, mergeKugouSession } from "@main/apis/kugou";
+import { clearKugouSession, saveKugouLogin } from "@main/apis/kugou";
 import {
   clearYTMusicCookies,
   replaceYTMusicCookies,
@@ -88,7 +88,7 @@ export const registerApisIpc = (): void => {
       if (!parsed.token || !parsed.userid) {
         return { ok: false, error: "missing token or userid" };
       }
-      mergeKugouSession(parsed);
+      saveKugouLogin(parsed);
       return { ok: true };
     }
     return { ok: false, error: "unsupported platform" };

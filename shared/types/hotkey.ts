@@ -19,6 +19,7 @@ export type HotkeyActionId =
   | "window.toggleDesktopWidget"
   | "view.openPlayer"
   | "view.closePlayer"
+  | "view.togglePlayer"
   | "view.togglePlaylist"
   | "view.openSearch"
   | "view.searchInPage"

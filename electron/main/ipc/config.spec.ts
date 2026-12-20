@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
   phase: "idle",
   storeData: {} as SystemConfig,
   set: vi.fn(),
+  setAndFlush: vi.fn(),
+  get: vi.fn(),
   clear: vi.fn(),
   replaceAll: vi.fn(),
   sync: vi.fn(),
@@ -43,6 +45,8 @@ vi.mock("@main/store", () => ({
       return mocks.storeData;
     },
     set: mocks.set,
+    setAndFlush: mocks.setAndFlush,
+    get: mocks.get,
     clear: mocks.clear,
     replaceAll: mocks.replaceAll,
   },
@@ -70,6 +74,7 @@ vi.mock("@main/server", () => ({}));
 vi.mock("@main/services/mcp/http", () => ({}));
 vi.mock("@main/services/orpheus", () => ({}));
 vi.mock("@main/services/thumbnail", () => ({}));
+vi.mock("@main/apis/kugou/modules/login_qr", () => ({ cancelKugouQrLogin: vi.fn() }));
 
 import { registerConfigIpc } from "./config";
 
@@ -82,17 +87,20 @@ describe("更新配置入口", () => {
   });
 
   it.each([
-    ["config:set", [null, "update.channel", "stable"], "set"],
+    ["config:set", [null, "update.channel", "stable"], "setAndFlush"],
     ["config:reset", [], "clear"],
     ["config:replaceAll", [null, { update: { channel: "beta" } }], "replaceAll"],
   ] as const)("%s 写入后同步更新器，安装启动中拒绝改动", (channel, args, method) => {
     const invoke = mocks.handlers.get(channel)!;
-    invoke(...args);
+    const result = invoke(...args);
     expect(mocks[method]).toHaveBeenCalledOnce();
     expect(mocks.sync).toHaveBeenCalledOnce();
     expect(mocks[method].mock.invocationCallOrder[0]).toBeLessThan(
       mocks.sync.mock.invocationCallOrder[0],
     );
+    if (channel !== "config:set") {
+      expect(result).toBe(mocks.storeData);
+    }
     mocks.phase = "installing";
     expect(() => invoke(...args)).toThrow("安装启动中");
     expect(mocks[method]).toHaveBeenCalledOnce();
@@ -102,7 +110,7 @@ describe("更新配置入口", () => {
     expect(() => mocks.handlers.get("config:set")!(null, "update.channel", "invalid")).toThrow(
       "无效的更新通道",
     );
-    expect(mocks.set).not.toHaveBeenCalled();
+    expect(mocks.setAndFlush).not.toHaveBeenCalled();
     expect(mocks.sync).not.toHaveBeenCalled();
   });
 

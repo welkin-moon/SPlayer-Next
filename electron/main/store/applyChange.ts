@@ -32,7 +32,11 @@ import {
   applyDesktopWidgetPinMode,
   applyDesktopWidgetPreset,
 } from "@main/window";
-import type { DesktopWidgetPinMode, DesktopWidgetPreset } from "@shared/types/settings";
+import type {
+  DesktopWidgetPinMode,
+  DesktopWidgetPreset,
+  EqualizerSettings,
+} from "@shared/types/settings";
 import { clampWidgetOpacity } from "@main/window/desktopWidgetBounds";
 import { broadcast } from "@main/utils/broadcast";
 import { isWin } from "@main/utils/config";
@@ -43,13 +47,19 @@ import { setTaskbarThumbnailEnabled } from "@main/services/thumbnail";
 import { syncUpdateChannel } from "@main/services/updater";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
 import { pruneLocalLyricRepos } from "@main/services/localLyricRepo";
+import { cancelKugouQrLogin } from "@main/apis/kugou/modules/login_qr";
 
 /**
  * 应用配置写入后的主进程副作用
  * @param keyPath - 配置路径
  * @param value - 新值
+ * @param previousEqualizer - 整组均衡器保存前的配置
  */
-export const applyConfigChange = (keyPath: string, value: unknown): void => {
+export const applyConfigChange = (
+  keyPath: string,
+  value: unknown,
+  previousEqualizer?: EqualizerSettings,
+): void => {
   switch (keyPath) {
     case "localLyric":
     case "localLyric.repoDirs":
@@ -60,15 +70,20 @@ export const applyConfigChange = (keyPath: string, value: unknown): void => {
       refreshPowerBlocker();
       break;
     case "player.fadeEnabled":
-    case "player.fadeDuration":
-      setFadeDuration(store.get("player.fadeEnabled") ? store.get("player.fadeDuration") : 0);
+    case "player.fadeDuration": {
+      const { fadeEnabled, fadeDuration } = store.get("player");
+      setFadeDuration(fadeEnabled ? fadeDuration : 0);
       break;
+    }
     case "player.volume":
       setVolume(value as number);
       setMediaVolume(value as number);
       break;
     case "update.channel":
       syncUpdateChannel();
+      break;
+    case "system.kugouLoginVersion":
+      cancelKugouQrLogin();
       break;
     case "media.systemMediaControls":
       value ? enableMedia() : disableMedia();
@@ -87,6 +102,15 @@ export const applyConfigChange = (keyPath: string, value: unknown): void => {
     case "player.loudnessNormalization":
       setNormalizationEnabled(value as boolean);
       break;
+    case "player.equalizer": {
+      const { enabled, bands, preamp } = store.get("player.equalizer");
+      if (bands.some((gain, index) => gain !== previousEqualizer?.bands[index])) {
+        setEqualizerBands(bands);
+      }
+      if (preamp !== previousEqualizer?.preamp) setPreampGain(preamp);
+      if (enabled !== previousEqualizer?.enabled) setEqualizerEnabled(enabled);
+      break;
+    }
     case "player.equalizer.enabled":
       setEqualizerEnabled(value as boolean);
       break;
@@ -190,7 +214,13 @@ export const applyConfigChange = (keyPath: string, value: unknown): void => {
  * @param value - 新值
  */
 export const setConfigValue = (keyPath: string, value: unknown): void => {
-  store.set(keyPath, value);
-  applyConfigChange(keyPath, value);
+  const previousEqualizer =
+    keyPath === "player.equalizer" ? store.get("player.equalizer") : undefined;
+  store.setAndFlush(keyPath, value);
+  try {
+    applyConfigChange(keyPath, value, previousEqualizer);
+  } catch (error) {
+    systemLog.error(`[config] 应用已保存的配置失败: ${keyPath}`, error);
+  }
   broadcast("config:changed", { keyPath, value });
 };

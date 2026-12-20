@@ -83,6 +83,7 @@ export const buildReplacedConfig = (
     next.windowStates = structuredClone(current.windowStates);
     next.player.outputDevice = current.player.outputDevice;
     next.library.scanDirs = [...current.library.scanDirs];
+    next.library.hiddenFolders = [...current.library.hiddenFolders];
     next.download.dir = current.download.dir;
     next.cache.dir = current.cache.dir;
     next.localLyric.repoDirs = [...current.localLyric.repoDirs];

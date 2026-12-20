@@ -54,7 +54,7 @@ export const resolveDownloadSource = async (
   }
   if (track.source === "kugou") {
     const resolved = await resolveKugouUrl(track, level);
-    if (resolved.available)
+    if (resolved.available && !resolved.isTrial)
       return { url: resolved.url, format: resolved.format, level: resolved.level };
   }
   // 其他播放源走插件

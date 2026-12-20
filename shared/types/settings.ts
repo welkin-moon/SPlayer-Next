@@ -1,5 +1,5 @@
 import type { OnlineQualityLevel, PluginsConfig } from "./plugin";
-import type { HotkeyConfig } from "./hotkey";
+import type { HotkeyBindingsMap } from "./hotkey";
 import type { DownloadLyricFormat, DownloadFolderScheme } from "./download";
 import type {
   ConfigExportRequest,
@@ -262,6 +262,12 @@ export interface DesktopWidgetSettings {
 export interface LibrarySettings {
   /** 扫描目录列表 */
   scanDirs: string[];
+  /** 在曲库中隐藏的文件夹 */
+  hiddenFolders: string[];
+  /** 本地曲库最短曲目时长，单位毫秒，0 表示不过滤 */
+  minDurationMs: number;
+  /** 本地音乐标签中的歌手分隔符 */
+  artistSeparators: string[];
 }
 
 /** 流媒体总开关 */
@@ -574,21 +580,24 @@ export interface SystemConfig {
   /** 插件系统配置 */
   plugins: PluginsConfig;
   /** 快捷键配置（独立于其他配置，由 hotkey 模块独占） */
-  hotkeys: HotkeyConfig;
+  hotkeys: {
+    globalEnabled: boolean;
+    bindings: Partial<HotkeyBindingsMap>;
+  };
 }
 
 /** 配置 API */
 export interface ConfigApi {
   /** 获取单个配置项（点号路径，如 "player.fadeDuration"） */
   get: (keyPath: string) => Promise<unknown>;
-  /** 写入单个配置项 */
+  /** 单项配置完成原子写盘后返回 */
   set: (keyPath: string, value: unknown) => Promise<void>;
   /** 获取全部配置 */
   getAll: () => Promise<SystemConfig>;
-  /** 重置为默认值 */
-  reset: () => Promise<void>;
-  /** 整盘替换主进程配置 */
-  replaceAll: (config: unknown, options?: ConfigReplaceOptions) => Promise<void>;
+  /** 重置配置并返回已落盘的快照 */
+  reset: () => Promise<SystemConfig>;
+  /** 恢复备份并返回校验、迁移后已落盘的快照 */
+  replaceAll: (config: unknown, options?: ConfigReplaceOptions) => Promise<SystemConfig>;
   /** 写入用户选择的备份文件 */
   exportToFile: (request: ConfigExportRequest) => Promise<ConfigExportResult>;
   /** 读取并校验用户选择的备份文件，返回清洗后的载荷与预览信息 */

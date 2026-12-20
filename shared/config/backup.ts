@@ -1,5 +1,6 @@
 import { z } from "zod/v4";
 import { defaultSystemConfig } from "../defaults/settings";
+import { defaultHotkeyBindings } from "../defaults/hotkeys";
 import { ALL_PLATFORMS, type Platform } from "../types/platform";
 import type { RepeatMode, ShuffleMode } from "../types/player";
 import { PLUGIN_GRANTS } from "../types/plugin";
@@ -19,6 +20,7 @@ export const PORTABLE_EXCLUDED_MAIN_PATHS = [
   "windowStates",
   "player.outputDevice",
   "library.scanDirs",
+  "library.hiddenFolders",
   "download.dir",
   "cache.dir",
   "localLyric.repoDirs",
@@ -291,6 +293,9 @@ const MAIN_FIELD_SCHEMAS: Record<string, z.ZodType> = {
   "player.equalizer.preamp": finiteNumberSchema.min(-12).max(12),
   "media.discord.displayMode": z.enum(["name", "state", "details"]),
   "library.scanDirs": z.array(z.string()),
+  "library.hiddenFolders": z.array(z.string()),
+  "library.minDurationMs": finiteNumberSchema.min(0),
+  "library.artistSeparators": z.array(z.string()),
   "localLyric.repoDirs": z.array(z.string()),
   "desktopLyric.orientation": z.enum(["horizontal", "vertical"]),
   "desktopLyric.align": z.enum(["left", "center", "right", "justify"]),
@@ -612,6 +617,23 @@ const sanitizeMainNode = (
     if (childRel === "plugins.perPlugin") {
       const cleaned = sanitizePluginsPerPlugin(rawValue, fullPath, warnings);
       if (cleaned !== undefined) result[key] = cleaned;
+      continue;
+    }
+    if (childRel === "hotkeys.bindings") {
+      if (!isPlainRecord(rawValue)) {
+        warnings.push({ code: "invalid_value", path: fullPath });
+        continue;
+      }
+      const nested = sanitizeMainNode(
+        rawValue,
+        defaultHotkeyBindings as unknown as Record<string, unknown>,
+        childRel,
+        options,
+        warnings,
+      );
+      if (Object.keys(nested).length > 0) {
+        result[key] = nested;
+      }
       continue;
     }
 

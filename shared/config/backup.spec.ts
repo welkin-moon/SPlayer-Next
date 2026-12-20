@@ -21,6 +21,7 @@ const makePopulatedMainConfig = () => {
   player.lyricOffsets = { "123|netease": -150 };
 
   (cfg.library as Record<string, unknown>).scanDirs = ["D:\\Music", "E:\\FLAC"];
+  (cfg.library as Record<string, unknown>).hiddenFolders = ["D:\\Music\\Hidden"];
   (cfg.download as Record<string, unknown>).dir = "D:\\Downloads";
   (cfg.cache as Record<string, unknown>).dir = "D:\\Cache";
   (cfg.localLyric as Record<string, unknown>).repoDirs = ["D:\\Lyrics"];
@@ -87,7 +88,11 @@ describe("shared/config/backup", () => {
       expect(backup.main[CONFIG_META_VERSION_KEY]).toBeUndefined();
       expect((backup.main.player as Record<string, unknown>).outputDevice).toBeUndefined();
       expect((backup.main.player as Record<string, unknown>).volume).toBe(0.72);
-      expect(backup.main.library).toBeUndefined();
+      expect((backup.main.library as Record<string, unknown>).scanDirs).toBeUndefined();
+      expect((backup.main.library as Record<string, unknown>).hiddenFolders).toBeUndefined();
+      expect((backup.main.library as Record<string, unknown>).minDurationMs).toBe(
+        defaultSystemConfig.library.minDurationMs,
+      );
       expect((backup.main.download as Record<string, unknown>).dir).toBeUndefined();
       expect((backup.main.cache as Record<string, unknown>).dir).toBeUndefined();
       expect((backup.main.localLyric as Record<string, unknown>).repoDirs).toBeUndefined();

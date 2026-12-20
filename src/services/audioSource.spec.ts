@@ -27,6 +27,7 @@ vi.mock("@/apis/song/kugou", () => ({ resolveKugouUrl: mocks.kugou }));
 vi.mock("@/apis/song/ytmusic", () => ({ resolveYTMusicUrl: mocks.ytmusic }));
 vi.mock("@/utils/errors", () => ({ handleError: mocks.error }));
 import { resetResolvedCacheMetaForTest, resolveTrackSource } from "./audioSource";
+import { resolveDownloadSource } from "./download/source";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -42,6 +43,37 @@ beforeEach(() => {
       download: { lookup: mocks.lookup },
       cache: { song: { lookup: mocks.cacheLookup, fetch: mocks.cacheFetch } },
     },
+  });
+});
+
+describe("KG 试听音源", () => {
+  const track: Track = { id: "kg", title: "KG", source: "kugou", artists: [], duration: 260_000 };
+  const preview = {
+    available: true,
+    url: "http://fs.youthandroid2.kugou.com/preview.mp3",
+    isTrial: true,
+  };
+
+  it("只有开启试听时才使用试听直链，且不缓存", async () => {
+    mocks.settings.system.cache.songCache.enabled = true;
+    mocks.kugou.mockResolvedValueOnce(preview).mockResolvedValueOnce(preview);
+    const onError = vi.fn();
+    expect(await resolveTrackSource(track, { silent: true, onError })).toBeNull();
+    expect(onError).toHaveBeenCalledWith(ErrorCode.NETEASE_TRIAL_DISABLED);
+    mocks.settings.player.allowTrialPlay = true;
+    const trialResult = await resolveTrackSource(track);
+    expect(trialResult).toMatchObject({
+      source: preview.url,
+      fromCache: false,
+      provider: "trial",
+      requestedQualityLevel: "hq",
+    });
+    expect(trialResult?.cacheRequest).toBeUndefined();
+  });
+
+  it("下载跳过只有试听的歌曲", async () => {
+    mocks.kugou.mockResolvedValueOnce(preview);
+    expect(await resolveDownloadSource(track, "hq", true)).toBeNull();
   });
 });
 
