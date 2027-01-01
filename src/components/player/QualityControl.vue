@@ -74,7 +74,7 @@ const qualityOptions = computed<SPopselectOption[]>(() => {
 });
 
 const chipBase =
-  "inline-flex min-w-9 shrink-0 items-center justify-center px-2 py-1 leading-none rounded-md border border-solid text-xs";
+  "inline-flex min-w-9 shrink-0 items-center justify-center whitespace-nowrap tabular-nums px-2 py-1 leading-none rounded-md border border-solid text-xs";
 
 /**
  * 切换在线音质偏好并重载当前曲目

@@ -12,13 +12,14 @@ interface QualityTierDefinition {
   shortLabel: string;
   fullLabel: string;
   neteaseLevel: string;
-  /** 缺少解码参数时的参考属性，用于按 无损优先 → 位深(bit)优先 → 采样率(Hz)优先 排序 */
+  /** 缺少解码参数时的参考属性，用于按 无损优先 → 位深(bit) → 采样率(kHz) → 声道数 排序与展示 */
   defaultLossless: boolean;
   defaultBitDepth: number;
   defaultSampleRate: number;
+  defaultChannels: number;
 }
 
-/** 所有在线音质档位的单一定义源（按无损优先、高位深优先、同位深高采样率优先从低到高排序） */
+/** 所有在线音质档位的单一定义源（按无损优先 → 位深 bit → 采样率 kHz → 声道数 从低到高排序） */
 const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
   {
     level: "lq",
@@ -28,6 +29,7 @@ const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
     defaultLossless: false,
     defaultBitDepth: 16,
     defaultSampleRate: 44100,
+    defaultChannels: 2,
   },
   {
     level: "sq",
@@ -37,6 +39,7 @@ const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
     defaultLossless: false,
     defaultBitDepth: 16,
     defaultSampleRate: 44100,
+    defaultChannels: 2,
   },
   {
     level: "hq",
@@ -46,6 +49,7 @@ const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
     defaultLossless: false,
     defaultBitDepth: 16,
     defaultSampleRate: 44100,
+    defaultChannels: 2,
   },
   {
     level: "vivid",
@@ -55,6 +59,7 @@ const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
     defaultLossless: false,
     defaultBitDepth: 16,
     defaultSampleRate: 48000,
+    defaultChannels: 2,
   },
   {
     level: "lossless",
@@ -64,6 +69,7 @@ const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
     defaultLossless: true,
     defaultBitDepth: 16,
     defaultSampleRate: 44100,
+    defaultChannels: 2,
   },
   {
     level: "jyeffect",
@@ -73,6 +79,7 @@ const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
     defaultLossless: true,
     defaultBitDepth: 16,
     defaultSampleRate: 48000,
+    defaultChannels: 2,
   },
   {
     level: "sky",
@@ -82,6 +89,7 @@ const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
     defaultLossless: true,
     defaultBitDepth: 16,
     defaultSampleRate: 48000,
+    defaultChannels: 6,
   },
   {
     level: "hi-res",
@@ -91,6 +99,7 @@ const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
     defaultLossless: true,
     defaultBitDepth: 24,
     defaultSampleRate: 96000,
+    defaultChannels: 2,
   },
   {
     level: "jymaster",
@@ -100,6 +109,7 @@ const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
     defaultLossless: true,
     defaultBitDepth: 24,
     defaultSampleRate: 192000,
+    defaultChannels: 2,
   },
 ];
 
@@ -231,8 +241,16 @@ export const getHighestKnownQualityLevel = (
 export const getHighestKnownQualityLabel = (
   track: Track | null | undefined,
 ): string | undefined => {
+  if (!track) return undefined;
   const level = getHighestKnownQualityLevel(track);
-  return level ? QUALITY_LABELS[level] : undefined;
+  if (!level) return undefined;
+  const playedMatches =
+    track.quality && hasKnownQualityInfo(track.quality) && getQualityLevel(track.quality) === level;
+  const catalogSpec = track.qualitySpecs?.[level];
+  const mergedSpec = playedMatches
+    ? getLoadedAudioQuality(catalogSpec, track.quality)
+    : catalogSpec;
+  return formatQualitySpecTag(mergedSpec, level);
 };
 
 /**
@@ -278,6 +296,7 @@ export interface QualityComparableSpec {
   codec?: string;
   bitsPerSample?: number;
   sampleRate?: number;
+  channels?: number;
   bitRate?: number;
 }
 
@@ -288,17 +307,98 @@ export const getTierReferenceSpec = (level: QualityLevel): QualityComparableSpec
     level,
     bitsPerSample: def?.defaultBitDepth ?? 16,
     sampleRate: def?.defaultSampleRate ?? 44100,
+    channels: def?.defaultChannels ?? 2,
   };
 };
 
 /**
- * 计算用于排序的 5 元组：[无损标记, 位深(bit), 采样率(Hz), 档位权重, 码率(bps)]
- * 严格遵循：无损优先 → 位深高优先 → 同位深采样率高优先 → 档位权重 → 码率
+ * 格式化紧凑采样率（kHz），整数去小数位（如 192000 -> "192"，44100 -> "44.1"）
+ * @param sampleRateHz - 采样率（Hz）
+ */
+export const formatCompactKHz = (sampleRateHz: number): string => {
+  const khz = Math.round(sampleRateHz / 100) / 10;
+  return Number.isInteger(khz) ? String(khz) : khz.toFixed(1);
+};
+
+/**
+ * 将声道数格式化为标准声道布局（如 2 -> "2.0"，6 -> "5.1"，8 -> "7.1"）
+ * @param channels - 声道数量
+ */
+export const formatChannelLayout = (channels: number): string => {
+  switch (channels) {
+    case 1:
+      return "1.0";
+    case 2:
+      return "2.0";
+    case 3:
+      return "2.1";
+    case 4:
+      return "4.0";
+    case 5:
+      return "5.0";
+    case 6:
+      return "5.1";
+    case 7:
+      return "6.1";
+    case 8:
+      return "7.1";
+    default:
+      return `${channels}.0`;
+  }
+};
+
+/**
+ * 格式化紧凑音质标签：无损音频直接输出 `bit-kHz-声道`（如 `24-192-5.1`、`24-96-2.0`、`16-44.1-2.0`），
+ * 有损音频保留清晰档位短标（多声道有损附带声道布局）
+ * @param quality - 已解码或目录音频规格
+ * @param level - 可选显式档位
+ */
+export const formatQualitySpecTag = (
+  quality: PlaybackAudioQuality | undefined,
+  level?: QualityLevel | null,
+): string | undefined => {
+  const effectiveLevel =
+    level ?? (hasKnownQualityInfo(quality) ? getQualityLevel(quality) : undefined);
+  const hasCodec = Boolean(quality?.codec && quality.codec !== "unknown");
+  const lossless = hasCodec
+    ? isLosslessCodec(quality!.codec)
+    : isLosslessQualityLevel(effectiveLevel);
+
+  if (lossless) {
+    const tierDef = effectiveLevel ? QUALITY_TIER_BY_LEVEL.get(effectiveLevel) : undefined;
+    const bits =
+      quality?.bitsPerSample && quality.bitsPerSample > 0
+        ? quality.bitsPerSample
+        : (tierDef?.defaultBitDepth ?? 0);
+    const sr =
+      quality?.sampleRate && quality.sampleRate > 0
+        ? quality.sampleRate
+        : (tierDef?.defaultSampleRate ?? 0);
+    const ch =
+      quality?.channels && quality.channels > 0
+        ? quality.channels
+        : (tierDef?.defaultChannels ?? 2);
+    if (bits > 0 && sr > 0 && ch > 0) {
+      return `${bits}-${formatCompactKHz(sr)}-${formatChannelLayout(ch)}`;
+    }
+  }
+
+  if (!effectiveLevel) return undefined;
+  const label = QUALITY_LABELS[effectiveLevel];
+  if (quality?.channels && quality.channels > 2) {
+    return `${label}-${formatChannelLayout(quality.channels)}`;
+  }
+  return label;
+};
+
+/**
+ * 计算用于排序的 6 元组：[无损标记, 位深(bit), 采样率(Hz), 声道数, 档位权重, 码率(bps)]
+ * 严格遵循：无损优先 → 位深(bit)高优先 → 同位深采样率(kHz)高优先 → 同位深同采样率声道多优先 → 档位权重 → 码率
  */
 const getQualitySortTuple = (
   spec: QualityComparableSpec | undefined,
-): readonly [number, number, number, number, number] => {
-  if (!spec) return [0, 0, 0, 0, 0];
+): readonly [number, number, number, number, number, number] => {
+  if (!spec) return [0, 0, 0, 0, 0, 0];
   const hasCodec = Boolean(spec.codec && spec.codec !== "unknown");
   const resolvedLevel =
     spec.level ??
@@ -308,7 +408,7 @@ const getQualitySortTuple = (
           sampleRate: spec.sampleRate ?? 0,
           bitsPerSample: spec.bitsPerSample ?? 0,
           bitRate: spec.bitRate ?? 0,
-          channels: 0,
+          channels: spec.channels ?? 0,
         })
       : undefined);
   const tierDef = resolvedLevel ? QUALITY_TIER_BY_LEVEL.get(resolvedLevel) : undefined;
@@ -327,14 +427,16 @@ const getQualitySortTuple = (
     spec.sampleRate && spec.sampleRate > 0
       ? spec.sampleRate
       : (tierDef?.defaultSampleRate ?? 0);
+  const channels =
+    spec.channels && spec.channels > 0 ? spec.channels : (tierDef?.defaultChannels ?? 0);
   const tierRank = resolvedLevel ? getQualityTierRank(resolvedLevel) : 0;
   const bitRate = spec.bitRate && spec.bitRate > 0 ? spec.bitRate : 0;
-  return [lossless, bitDepth, sampleRate, tierRank, bitRate];
+  return [lossless, bitDepth, sampleRate, channels, tierRank, bitRate];
 };
 
 /**
  * 比较两个音频规格的客观音质高低（正数表示 a 更优，负数表示 b 更优，0 表示相当）
- * 优先级：无损优先 → 位深(bit)高优先 → 同位深采样率(Hz)高优先 → 档位权重 → 码率
+ * 优先级：无损优先 → 位深(bit)高优先 → 同位深采样率(kHz)高优先 → 声道数多优先 → 档位权重 → 码率
  */
 export const compareQualitySpecs = (
   a: QualityComparableSpec | undefined,
@@ -449,12 +551,15 @@ export const getQualityLevel = (quality: AudioQuality | undefined): QualityLevel
 };
 
 /**
- * 取音质等级短码文案
+ * 取音质展示标签；无损输出 `bit-kHz-声道`（如 `24-192-5.1`），有损输出档位短码，缺少信息时回落 LQ
  * @param quality - 音质信息；缺少信息时使用默认 LQ
- * @returns 短码文案（LQ / SQ / HQ / Lossless / Hi-Res / Spatial / Sky / Vivid / Master）
+ * @param level - 可选显式档位
+ * @returns 展示标签
  */
-export const getQualityLabel = (quality: AudioQuality | undefined): string =>
-  QUALITY_LABELS[getQualityLevel(quality)];
+export const getQualityLabel = (
+  quality: PlaybackAudioQuality | undefined,
+  level?: QualityLevel | null,
+): string => formatQualitySpecTag(quality, level) ?? QUALITY_LABELS.lq;
 
 /** 音源提供的解码信息，可带有实际容器 */
 export type PlaybackAudioQuality = AudioQuality & { container?: string };
@@ -485,7 +590,7 @@ export const getLoadedAudioQuality = (
 };
 
 /**
- * 格式化已加载音源的徽标，YTM 用实际编码或容器显示
+ * 格式化已加载音源的徽标：YTM 显示实际编码/容器；其他来源无损显示 `bit-kHz-声道`（如 `24-192-5.1`），有损显示档位短码
  * @param source - 曲目来源
  * @param quality - 已加载音源的解码信息
  * @param level - 已加载音源的实际档位
@@ -500,7 +605,8 @@ export const getPlaybackQualityLabel = (
     const fields = getAudioQualityFields(quality, (key) => key);
     return fields.find(({ key }) => key === "codec" || key === "container")?.value;
   }
-  return level ? QUALITY_LABELS[level] : undefined;
+  if (!level && !hasKnownQualityInfo(quality)) return undefined;
+  return formatQualitySpecTag(quality, level);
 };
 
 /**
