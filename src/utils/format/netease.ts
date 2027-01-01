@@ -96,7 +96,7 @@ const pickQuality = (
       fileSize: song.hr.size > 0 ? song.hr.size : undefined,
       quality: {
         codec: "flac",
-        sampleRate: Math.max(song.hr.sr ?? 0, 96000),
+        sampleRate: song.hr.sr || 96000,
         bitsPerSample: 24,
         bitRate: song.hr.br,
         channels: 2,

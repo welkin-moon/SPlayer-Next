@@ -10,7 +10,8 @@ import {
   isLosslessQuality,
   isLosslessQualityLevel,
   getQualityLabel,
-  QUALITY_LABELS,
+  getQualityLevel,
+  hasKnownQualityInfo,
 } from "@/utils/quality";
 import { formatTime } from "@/utils/time";
 import { formatFileSize } from "@/utils/format";
@@ -235,7 +236,13 @@ defineExpose({ playAll });
                 >
                   {{
                     item.resolvedQualityLevel
-                      ? QUALITY_LABELS[item.resolvedQualityLevel]
+                      ? getQualityLabel(
+                          hasKnownQualityInfo(item.track.quality) &&
+                            getQualityLevel(item.track.quality) === item.resolvedQualityLevel
+                            ? item.track.quality
+                            : item.track.qualitySpecs?.[item.resolvedQualityLevel],
+                          item.resolvedQualityLevel,
+                        )
                       : getQualityLabel(item.track.quality)
                   }}
                 </STag>

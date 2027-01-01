@@ -12,8 +12,11 @@ import {
   compareQualitySpecs,
   formatBitDepth,
   formatBitRate,
+  formatChannelLayout,
   formatChannels,
+  formatCompactKHz,
   formatQualitySizeHint,
+  formatQualitySpecTag,
   formatSampleRate,
   getAvailableQualityLevels,
   getAudioQualityFields,
@@ -89,13 +92,73 @@ describe("音质档位与映射", () => {
         { level: "lossless", codec: "flac", bitsPerSample: 16, sampleRate: 44100 },
       ),
     ).toBeGreaterThan(0);
+    // 同为 16-bit/48kHz 无损时，5.1 (6ch) 高于 2.0 (2ch)
+    expect(
+      compareQualitySpecs(
+        { level: "sky", codec: "flac", bitsPerSample: 16, sampleRate: 48000, channels: 6 },
+        { level: "jyeffect", codec: "flac", bitsPerSample: 16, sampleRate: 48000, channels: 2 },
+      ),
+    ).toBeGreaterThan(0);
+    // 同为 24-bit/192kHz 时，5.1 高于 2.0
+    expect(
+      compareQualitySpecs(
+        { level: "jymaster", codec: "flac", bitsPerSample: 24, sampleRate: 192000, channels: 6 },
+        { level: "jymaster", codec: "flac", bitsPerSample: 24, sampleRate: 192000, channels: 2 },
+      ),
+    ).toBeGreaterThan(0);
     // 无损 FLAC 始终高于有损 AAC 环绕声
     expect(
       compareQualitySpecs(
-        { level: "lossless", codec: "flac", bitsPerSample: 16, sampleRate: 44100 },
-        { level: "sky", codec: "aac", bitsPerSample: 16, sampleRate: 48000 },
+        { level: "lossless", codec: "flac", bitsPerSample: 16, sampleRate: 44100, channels: 2 },
+        { level: "sky", codec: "aac", bitsPerSample: 16, sampleRate: 48000, channels: 6 },
       ),
     ).toBeGreaterThan(0);
+  });
+
+  it("音质标签按 bit-kHz-声道 格式直接展示无损规格", () => {
+    expect(formatCompactKHz(192000)).toBe("192");
+    expect(formatCompactKHz(44100)).toBe("44.1");
+    expect(formatChannelLayout(2)).toBe("2.0");
+    expect(formatChannelLayout(6)).toBe("5.1");
+    expect(formatChannelLayout(8)).toBe("7.1");
+    expect(
+      formatQualitySpecTag({
+        codec: "flac",
+        sampleRate: 192000,
+        bitsPerSample: 24,
+        bitRate: 6000000,
+        channels: 6,
+        level: "jymaster",
+      }),
+    ).toBe("24-192-5.1");
+    expect(
+      getPlaybackQualityLabel(
+        "netease",
+        {
+          codec: "flac",
+          sampleRate: 96000,
+          bitsPerSample: 24,
+          bitRate: 2800000,
+          channels: 2,
+          level: "hi-res",
+        },
+        "hi-res",
+      ),
+    ).toBe("24-96-2.0");
+    expect(
+      getPlaybackQualityLabel(
+        "netease",
+        {
+          codec: "flac",
+          sampleRate: 48000,
+          bitsPerSample: 16,
+          bitRate: 1600000,
+          channels: 6,
+          level: "sky",
+        },
+        "sky",
+      ),
+    ).toBe("16-48-5.1");
   });
 
   it("按来源能力过滤可选档位，非网易云不暴露网易云专属高阶档位", () => {
@@ -149,12 +212,12 @@ describe("音质档位与映射", () => {
       level: "sky",
     };
     expect(getQualityLevel(master)).toBe("jymaster");
-    expect(getQualityLabel(master)).toBe("Master");
+    expect(getQualityLabel(master)).toBe("24-192-2.0");
     expect(getQualityFullLabel(master)).toBe("Master");
     expect(isLosslessQuality(master)).toBe(true);
 
     expect(getQualityLevel(lossySky)).toBe("sky");
-    expect(getQualityLabel(lossySky)).toBe("Sky");
+    expect(getQualityLabel(lossySky)).toBe("Sky-5.1");
     expect(getQualityFullLabel(lossySky)).toBe("Immersive Surround");
     expect(isLosslessQuality(lossySky)).toBe(false);
   });
@@ -253,14 +316,24 @@ describe("最高已知档位标签", () => {
       qualitySizes: { hq: 8_000_000, "hi-res": 57_000_000, jymaster: 181_000_000 },
     };
     expect(getHighestKnownQualityLevel(track)).toBe("hi-res");
-    expect(getHighestKnownQualityLabel(track)).toBe("Hi-Res");
-    expect(getHighestKnownQualityLabel({ ...track, availableMaster: true })).toBe("Master");
+    expect(getHighestKnownQualityLabel(track)).toBe("24-96-2.0");
+    expect(getHighestKnownQualityLabel({ ...track, availableMaster: true })).toBe("24-192-2.0");
   });
 
   it("当前确实在播放 Master 的歌曲可以显示 Master，即使没有歌单探测", () => {
     expect(
-      getHighestKnownQualityLabel({ ...base, quality: { ...base.quality, level: "jymaster" } }),
-    ).toBe("Master");
+      getHighestKnownQualityLabel({
+        ...base,
+        quality: {
+          codec: "flac",
+          sampleRate: 192000,
+          channels: 6,
+          bitsPerSample: 24,
+          bitRate: 6_000_000,
+          level: "jymaster",
+        },
+      }),
+    ).toBe("24-192-5.1");
   });
 
   it("未知曲目不强行标为 LQ，非网易云不会误显示网易云专属档位", () => {
@@ -279,7 +352,7 @@ describe("最高已知档位标签", () => {
         quality: { ...base.quality, level: "sky" },
         qualitySizes: { "hi-res": 57_000_000 },
       }),
-    ).toBe("Hi-Res");
+    ).toBe("24-96-2.0");
     expect(
       getHighestKnownQualityLabel({ ...base, source: "ytmusic", qualitySizes: { hq: 5_000_000 } }),
     ).toBe("HQ");
