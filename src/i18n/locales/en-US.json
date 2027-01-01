@@ -153,25 +153,57 @@
     "backing": "Instrumental",
     "original": "Original mix",
     "vocals": "Vocals",
+    "singAlong": "Sing-Along",
     "reset": "Restore original",
     "towardBacking": "{amount}% toward instrumental",
     "towardVocals": "{amount}% toward vocals",
-    "openSettings": "Open settings",
+    "openSettings": "AI separation settings",
     "loadFailed": "Status unavailable",
     "writeFailed": "Adjustment failed",
     "waiting": "Waiting for playback",
+    "mode": {
+      "instrumental": "Matched Track",
+      "ai": "AI Separation"
+    },
+    "instrumental": {
+      "title": "Matching Instrumental",
+      "searching": "Searching matching instrumental and auto-aligning…",
+      "aligning": "Auto-aligning audio tracks…",
+      "ready": "Auto-aligned",
+      "readyMeta": "Offset {offset} ms · Match {confidence}%",
+      "mismatch": "Waveform does not match current version",
+      "notFound": "No matching instrumental track found",
+      "noTrack": "Start playing a track first",
+      "alreadyInstrumental": "Current track is already an instrumental",
+      "autoMatch": "Auto match",
+      "rematch": "Re-match",
+      "pickLocal": "Local file",
+      "clear": "Remove",
+      "candidates": "Candidates ({count})",
+      "useCandidate": "Align & use",
+      "rejected": "Mismatch",
+      "offsetLabel": "Alignment nudge",
+      "resetOffset": "Reset to auto",
+      "origin": {
+        "cache": "Saved",
+        "same_album": "Same Album",
+        "local": "Library",
+        "queue": "Queue",
+        "search": "Search"
+      }
+    },
     "component": {
-      "missing": "Components not downloaded",
-      "downloading": "Downloading components",
-      "error": "Installation failed",
-      "unsupported": "Unavailable on this system"
+      "missing": "AI model not downloaded",
+      "downloading": "Downloading AI model",
+      "error": "AI model install failed",
+      "unsupported": "AI separation unavailable on this system"
     },
     "status": {
       "idle": "Original mix",
-      "preparing": "Separating",
+      "preparing": "Preparing stems",
       "ready": "Adjustment active",
       "slow": "Catching up · Original mix",
-      "error": "Separation failed"
+      "error": "Processing failed"
     }
   },
   "equalizer": {

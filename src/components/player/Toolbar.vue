@@ -70,7 +70,6 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => [
     key: "vocalBalance",
     label: t("settings.section.vocalBalance"),
     icon: IconLucideMic,
-    show: settings.system.system.vocalSeparationEnabled,
   },
   { key: "speed", label: t("speed.title"), icon: IconLucideGauge },
   { key: "abLoop", label: t("abLoop.title"), icon: IconLucideRepeat2 },
