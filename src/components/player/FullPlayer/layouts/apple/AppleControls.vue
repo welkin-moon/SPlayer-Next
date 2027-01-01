@@ -11,6 +11,7 @@ import { volumeGainToPosition, volumePositionToGain } from "@/utils/volume";
 import { getValidArtists } from "@shared/utils/track";
 import {
   getHighestKnownQualityLabel,
+  getLoadedAudioQuality,
   getPlaybackQualityLabel,
   isLosslessQuality,
 } from "@/utils/quality";
@@ -62,7 +63,7 @@ const goToArtist = (artist: Artist): void => {
 };
 
 const quality = computed(() =>
-  status.currentSource ? (media.track?.quality ?? media.detail?.quality) : undefined,
+  status.currentSource ? getLoadedAudioQuality(media.track?.quality, media.detail?.quality) : undefined,
 );
 const catalogLabel = computed(() =>
   displayTrack.value?.source === "ytmusic"
@@ -183,7 +184,7 @@ const {
           {{ timeDisplay[0] }}
         </span>
         <QualityInfoPopover
-          v-if="quality || status.transitioning"
+          v-if="playbackQualityLabel || status.transitioning"
           :quality="quality"
           :track="displayTrack"
           :disabled="status.transitioning || !quality"
@@ -207,7 +208,7 @@ const {
               "
               :aria-hidden="status.transitioning"
             >
-              <template v-if="quality">
+              <template v-if="playbackQualityLabel">
                 <IconSpLossless v-if="isLosslessQuality(quality)" class="text-[1.2em]" />
                 {{ playbackQualityLabel }}
               </template>

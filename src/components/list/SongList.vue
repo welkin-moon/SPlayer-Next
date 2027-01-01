@@ -14,7 +14,12 @@ import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
 import { formatTime } from "@/utils/time";
 import { formatFileSize } from "@/utils/format";
-import { getHighestKnownQualityLabel, isLosslessQuality } from "@/utils/quality";
+import {
+  getHighestKnownQualityLabel,
+  getHighestKnownQualityLevel,
+  isLosslessQuality,
+  isLosslessQualityLevel,
+} from "@/utils/quality";
 import { getTrackSourceLabel, getTrackUniqueKey } from "@/utils/trackIdentity";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
 import type { SVirtualListExposed } from "@/components/ui/SVirtualList.vue";
@@ -966,7 +971,9 @@ defineExpose({
                     <STag
                       v-if="getHighestKnownQualityLabel(item) && !settings.preset.hideQualityTag"
                       :type="
-                        item.availableMaster || isLosslessQuality(item.quality)
+                        item.availableMaster ||
+                        isLosslessQualityLevel(getHighestKnownQualityLevel(item)) ||
+                        isLosslessQuality(item.quality)
                           ? 'warning'
                           : 'default'
                       "

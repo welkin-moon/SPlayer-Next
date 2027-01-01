@@ -12,20 +12,104 @@ interface QualityTierDefinition {
   shortLabel: string;
   fullLabel: string;
   neteaseLevel: string;
+  /** 缺少解码参数时的参考属性，用于按 无损优先 → 位深(bit)优先 → 采样率(Hz)优先 排序 */
+  defaultLossless: boolean;
+  defaultBitDepth: number;
+  defaultSampleRate: number;
 }
 
-/** 所有在线音质档位的单一定义源（按从低到高排序） */
+/** 所有在线音质档位的单一定义源（按无损优先、高位深优先、同位深高采样率优先从低到高排序） */
 const QUALITY_TIER_DEFINITIONS: readonly QualityTierDefinition[] = [
-  { level: "lq", shortLabel: "LQ", fullLabel: "Low Quality", neteaseLevel: "standard" },
-  { level: "sq", shortLabel: "SQ", fullLabel: "Standard Quality", neteaseLevel: "higher" },
-  { level: "hq", shortLabel: "HQ", fullLabel: "High Quality", neteaseLevel: "exhigh" },
-  { level: "lossless", shortLabel: "Lossless", fullLabel: "Lossless", neteaseLevel: "lossless" },
-  { level: "hi-res", shortLabel: "Hi-Res", fullLabel: "Hi-Res", neteaseLevel: "hires" },
-  { level: "jyeffect", shortLabel: "Spatial", fullLabel: "HD Surround", neteaseLevel: "jyeffect" },
-  { level: "sky", shortLabel: "Sky", fullLabel: "Immersive Surround", neteaseLevel: "sky" },
-  { level: "vivid", shortLabel: "Vivid", fullLabel: "Vivid", neteaseLevel: "vivid" },
-  { level: "jymaster", shortLabel: "Master", fullLabel: "Master", neteaseLevel: "jymaster" },
+  {
+    level: "lq",
+    shortLabel: "LQ",
+    fullLabel: "Low Quality",
+    neteaseLevel: "standard",
+    defaultLossless: false,
+    defaultBitDepth: 16,
+    defaultSampleRate: 44100,
+  },
+  {
+    level: "sq",
+    shortLabel: "SQ",
+    fullLabel: "Standard Quality",
+    neteaseLevel: "higher",
+    defaultLossless: false,
+    defaultBitDepth: 16,
+    defaultSampleRate: 44100,
+  },
+  {
+    level: "hq",
+    shortLabel: "HQ",
+    fullLabel: "High Quality",
+    neteaseLevel: "exhigh",
+    defaultLossless: false,
+    defaultBitDepth: 16,
+    defaultSampleRate: 44100,
+  },
+  {
+    level: "vivid",
+    shortLabel: "Vivid",
+    fullLabel: "Vivid",
+    neteaseLevel: "vivid",
+    defaultLossless: false,
+    defaultBitDepth: 16,
+    defaultSampleRate: 48000,
+  },
+  {
+    level: "lossless",
+    shortLabel: "Lossless",
+    fullLabel: "Lossless",
+    neteaseLevel: "lossless",
+    defaultLossless: true,
+    defaultBitDepth: 16,
+    defaultSampleRate: 44100,
+  },
+  {
+    level: "jyeffect",
+    shortLabel: "Spatial",
+    fullLabel: "HD Surround",
+    neteaseLevel: "jyeffect",
+    defaultLossless: true,
+    defaultBitDepth: 16,
+    defaultSampleRate: 48000,
+  },
+  {
+    level: "sky",
+    shortLabel: "Sky",
+    fullLabel: "Immersive Surround",
+    neteaseLevel: "sky",
+    defaultLossless: true,
+    defaultBitDepth: 16,
+    defaultSampleRate: 48000,
+  },
+  {
+    level: "hi-res",
+    shortLabel: "Hi-Res",
+    fullLabel: "Hi-Res",
+    neteaseLevel: "hires",
+    defaultLossless: true,
+    defaultBitDepth: 24,
+    defaultSampleRate: 96000,
+  },
+  {
+    level: "jymaster",
+    shortLabel: "Master",
+    fullLabel: "Master",
+    neteaseLevel: "jymaster",
+    defaultLossless: true,
+    defaultBitDepth: 24,
+    defaultSampleRate: 192000,
+  },
 ];
+
+const QUALITY_TIER_BY_LEVEL = new Map<QualityLevel, QualityTierDefinition>(
+  QUALITY_TIER_DEFINITIONS.map((item) => [item.level, item]),
+);
+
+const QUALITY_TIER_RANK_MAP = new Map<QualityLevel, number>(
+  QUALITY_TIER_DEFINITIONS.map((item, index) => [item.level, index + 1]),
+);
 
 /** 在线音质档位（从低到高） */
 export const ONLINE_QUALITY_LEVELS: readonly QualityLevel[] = QUALITY_TIER_DEFINITIONS.map(
@@ -48,7 +132,21 @@ export const PLUGIN_QUALITY_ORDER: readonly PluginQuality[] = [
 const PLUGIN_QUALITY_ORDER_DESC: readonly PluginQuality[] = [...PLUGIN_QUALITY_ORDER].reverse();
 
 /** 无损编解码器 */
-const LOSSLESS_CODECS = new Set(["flac", "alac", "ape", "wav", "aiff", "wavpack", "tta"]);
+const LOSSLESS_CODECS = new Set([
+  "flac",
+  "alac",
+  "ape",
+  "wav",
+  "aiff",
+  "wavpack",
+  "wv",
+  "tta",
+  "tak",
+  "mlp",
+  "truehd",
+  "dsf",
+  "dff",
+]);
 
 /** 无损及高阶母带/环绕音质档位（仅在无解码器信息时兜底） */
 const LOSSLESS_LEVELS = new Set<QualityLevel>([
@@ -138,11 +236,117 @@ export const getHighestKnownQualityLabel = (
 };
 
 /**
- * 判断编解码器是否为无损格式
+ * 判断编解码器是否为无损格式（兼容 FFmpeg 的 pcm_* / dsd_* 编解码器名）
  * @param codec - 编解码器名称
  * @returns 是否为无损格式
  */
-export const isLosslessCodec = (codec: string): boolean => LOSSLESS_CODECS.has(codec.toLowerCase());
+export const isLosslessCodec = (codec: string): boolean => {
+  const normalized = codec.trim().toLowerCase();
+  if (!normalized) return false;
+  return (
+    LOSSLESS_CODECS.has(normalized) ||
+    normalized === "pcm" ||
+    normalized.startsWith("pcm_") ||
+    normalized === "dsd" ||
+    normalized.startsWith("dsd_")
+  );
+};
+
+/**
+ * 判断音质档位本身是否属于无损级别
+ * @param level - 音质档位
+ * @returns 是否为无损档位
+ */
+export const isLosslessQualityLevel = (level: QualityLevel | null | undefined): boolean =>
+  !!level && LOSSLESS_LEVELS.has(level);
+
+/**
+ * 判断音质对象是否具备可识别的真实档位或编码信息
+ * @param quality - 音质信息
+ * @returns 是否有可用于推导档位的有效信息
+ */
+export const hasKnownQualityInfo = (quality: AudioQuality | undefined): boolean =>
+  Boolean(quality && (quality.level || (quality.codec && quality.codec !== "unknown")));
+
+/** 获取音质档位在统一排序表中的权重（1 起，未知返回 0） */
+export const getQualityTierRank = (level: QualityLevel | null | undefined): number =>
+  level ? (QUALITY_TIER_RANK_MAP.get(level) ?? 0) : 0;
+
+/** 可用于质量比较的音频规格 */
+export interface QualityComparableSpec {
+  level?: QualityLevel;
+  codec?: string;
+  bitsPerSample?: number;
+  sampleRate?: number;
+  bitRate?: number;
+}
+
+/** 获取档位的默认参考规格，用于回退候选比较 */
+export const getTierReferenceSpec = (level: QualityLevel): QualityComparableSpec => {
+  const def = QUALITY_TIER_BY_LEVEL.get(level);
+  return {
+    level,
+    bitsPerSample: def?.defaultBitDepth ?? 16,
+    sampleRate: def?.defaultSampleRate ?? 44100,
+  };
+};
+
+/**
+ * 计算用于排序的 5 元组：[无损标记, 位深(bit), 采样率(Hz), 档位权重, 码率(bps)]
+ * 严格遵循：无损优先 → 位深高优先 → 同位深采样率高优先 → 档位权重 → 码率
+ */
+const getQualitySortTuple = (
+  spec: QualityComparableSpec | undefined,
+): readonly [number, number, number, number, number] => {
+  if (!spec) return [0, 0, 0, 0, 0];
+  const hasCodec = Boolean(spec.codec && spec.codec !== "unknown");
+  const resolvedLevel =
+    spec.level ??
+    (hasCodec
+      ? getQualityLevel({
+          codec: spec.codec!,
+          sampleRate: spec.sampleRate ?? 0,
+          bitsPerSample: spec.bitsPerSample ?? 0,
+          bitRate: spec.bitRate ?? 0,
+          channels: 0,
+        })
+      : undefined);
+  const tierDef = resolvedLevel ? QUALITY_TIER_BY_LEVEL.get(resolvedLevel) : undefined;
+  const lossless = hasCodec
+    ? isLosslessCodec(spec.codec!)
+      ? 1
+      : 0
+    : tierDef?.defaultLossless
+      ? 1
+      : 0;
+  const bitDepth =
+    spec.bitsPerSample && spec.bitsPerSample > 0
+      ? spec.bitsPerSample
+      : (tierDef?.defaultBitDepth ?? 0);
+  const sampleRate =
+    spec.sampleRate && spec.sampleRate > 0
+      ? spec.sampleRate
+      : (tierDef?.defaultSampleRate ?? 0);
+  const tierRank = resolvedLevel ? getQualityTierRank(resolvedLevel) : 0;
+  const bitRate = spec.bitRate && spec.bitRate > 0 ? spec.bitRate : 0;
+  return [lossless, bitDepth, sampleRate, tierRank, bitRate];
+};
+
+/**
+ * 比较两个音频规格的客观音质高低（正数表示 a 更优，负数表示 b 更优，0 表示相当）
+ * 优先级：无损优先 → 位深(bit)高优先 → 同位深采样率(Hz)高优先 → 档位权重 → 码率
+ */
+export const compareQualitySpecs = (
+  a: QualityComparableSpec | undefined,
+  b: QualityComparableSpec | undefined,
+): number => {
+  const ta = getQualitySortTuple(a);
+  const tb = getQualitySortTuple(b);
+  for (let i = 0; i < ta.length; i++) {
+    if (ta[i] !== tb[i]) return ta[i] - tb[i];
+  }
+  return 0;
+};
 
 /**
  * 将在线音质档位映射为通用 5 档音质（适用于插件及非网易云平台）
@@ -230,12 +434,17 @@ export const getQualityLevel = (quality: AudioQuality | undefined): QualityLevel
   if (!quality || !quality.codec || quality.codec === "unknown") return "lq";
   const isLossless = isLosslessCodec(quality.codec);
   if (isLossless) {
-    if (quality.sampleRate >= 96000 && quality.bitsPerSample >= 24) return "hi-res";
+    if (
+      (quality.bitsPerSample >= 24 && (quality.sampleRate >= 48000 || quality.sampleRate === 0)) ||
+      quality.sampleRate >= 96000
+    ) {
+      return "hi-res";
+    }
     return "lossless";
   }
   const kbps = quality.bitRate / 1000;
-  if (kbps >= 320) return "hq";
-  if (kbps >= 192) return "sq";
+  if (kbps >= 300) return "hq";
+  if (kbps >= 180) return "sq";
   return "lq";
 };
 

@@ -1,3 +1,4 @@
+import { coreLog } from "@main/utils/logger";
 import type { PlatformProfile } from "@shared/types/platform";
 import type { YTMUserDetailResponse } from "@shared/types/platform/ytmusic";
 import { asArray, asRecord, extractText, pickThumbnails } from "../core/parser";
@@ -62,6 +63,7 @@ export const parseAccountMenuResponse = (data: unknown): PlatformProfile | null 
  */
 export const verifyYTMusicCandidateCookies = async (
   cookies: Record<string, string>,
+  persistSessionGeneration?: number,
 ): Promise<
   | { status: "valid"; profile: PlatformProfile }
   | { status: "invalid" }
@@ -74,7 +76,7 @@ export const verifyYTMusicCandidateCookies = async (
         deviceTheme: "DEVICE_THEME_SUPPORTED",
         userInterfaceTheme: "USER_INTERFACE_THEME_DARK",
       },
-      { clientId: "WEB_REMIX", cookies },
+      { clientId: "WEB_REMIX", cookies, persistSessionGeneration },
     );
     const profile = parseAccountMenuResponse(data);
     return profile ? { status: "valid", profile } : { status: "invalid" };
@@ -97,16 +99,18 @@ export const user_detail = async (_params: YTMParams): Promise<YTMUserDetailResp
     return { code: 200, loggedIn: false };
   }
 
-  const verified = await verifyYTMusicCandidateCookies(snapshot.cookies);
+  const verified = await verifyYTMusicCandidateCookies(snapshot.cookies, snapshot.generation);
   // 请求期间若发生登出或账号切换，丢弃过期响应
   if (!isYTMusicSessionCurrent(snapshot.generation)) {
     return { code: 200, loggedIn: false };
   }
 
   if (verified.status === "network_error") {
+    coreLog.warn(`[ytmusic] user_detail network error: ${verified.error}`);
     return { code: 503, loggedIn: false, networkError: true, message: verified.error };
   }
   if (verified.status === "invalid") {
+    coreLog.warn("[ytmusic] user_detail rejected saved cookies (account_menu missing active header)");
     return { code: 200, loggedIn: false };
   }
   return { code: 200, loggedIn: true, profile: verified.profile };

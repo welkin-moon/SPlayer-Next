@@ -45,6 +45,8 @@ describe("网易云真实播放失败时的音质降级", () => {
     expect(getNeteasePlaybackFallbackChain("master" as never)).toEqual([
       "jymaster",
       "hi-res",
+      "sky",
+      "jyeffect",
       "lossless",
       "hq",
       "sq",
@@ -53,6 +55,8 @@ describe("网易云真实播放失败时的音质降级", () => {
     expect(getNeteasePlaybackFallbackChain("lq")).toEqual(["lq"]);
     expect(getNeteasePlaybackFallbackChain("hi-res")).toEqual([
       "hi-res",
+      "sky",
+      "jyeffect",
       "lossless",
       "hq",
       "sq",
@@ -72,15 +76,24 @@ describe("网易云音质映射与降级链", () => {
     expect(mapNeteaseLevelToQuality("constructor")).toBeUndefined();
   });
 
-  it("生成正确的网易云自动降级序列", () => {
-    expect(getNeteaseFallbackChain("jymaster")).toEqual(["jymaster", "hi-res", "lossless", "hq"]);
-    expect(getNeteaseFallbackChain("master" as never)).toEqual([
+  it("生成按 位深优先 → 同位深采样率优先 的网易云自动降级序列", () => {
+    expect(getNeteaseFallbackChain("jymaster")).toEqual([
       "jymaster",
       "hi-res",
+      "sky",
+      "jyeffect",
       "lossless",
       "hq",
     ]);
-    expect(getNeteaseFallbackChain("sky")).toEqual(["sky", "jyeffect", "hi-res", "lossless", "hq"]);
+    expect(getNeteaseFallbackChain("master" as never)).toEqual([
+      "jymaster",
+      "hi-res",
+      "sky",
+      "jyeffect",
+      "lossless",
+      "hq",
+    ]);
+    expect(getNeteaseFallbackChain("sky")).toEqual(["sky", "jyeffect", "lossless", "hq"]);
     expect(getNeteaseFallbackChain("hq")).toEqual(["hq"]);
   });
 
@@ -103,6 +116,174 @@ describe("网易云音质映射与降级链", () => {
 });
 
 describe("网易云高阶音质自动降级", () => {
+  it("超清母带被服务端自动降级到 16-bit 沉浸环绕声时，继续探测并优先采用 24-bit/96kHz Hi-Res", async () => {
+    mocks.neteaseCall
+      .mockResolvedValueOnce({
+        data: [
+          {
+            url: "https://music.example/sky.flac",
+            level: "sky",
+            type: "flac",
+            sr: 48000,
+            size: 42_000_000,
+            freeTrialInfo: null,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            url: "https://music.example/hires.flac",
+            level: "hires",
+            type: "flac",
+            sr: 96000,
+            size: 72_000_000,
+            freeTrialInfo: null,
+          },
+        ],
+      });
+
+    const result = await resolveNeteaseUrl(sampleTrack, "jymaster");
+    expect(result).toMatchObject({
+      available: true,
+      url: "https://music.example/hires.flac",
+      level: "hi-res",
+      sampleRate: 96000,
+    });
+    expect(mocks.neteaseCall.mock.calls.map((call) => call[1].level)).toEqual([
+      "jymaster",
+      "hires",
+    ]);
+  });
+
+  it("无 Hi-Res 时同为 16-bit 无损按采样率更高者优先，保留 48kHz 无损而非 44.1kHz", async () => {
+    mocks.neteaseCall
+      .mockResolvedValueOnce({
+        data: [
+          {
+            url: "https://music.example/sky.flac",
+            level: "sky",
+            type: "flac",
+            sr: 48000,
+            size: 42_000_000,
+            freeTrialInfo: null,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            url: "https://music.example/lossless.flac",
+            level: "lossless",
+            type: "flac",
+            sr: 44100,
+            size: 30_000_000,
+            freeTrialInfo: null,
+          },
+        ],
+      });
+
+    const result = await resolveNeteaseUrl(sampleTrack, "jymaster");
+    expect(result).toMatchObject({
+      available: true,
+      url: "https://music.example/sky.flac",
+      level: "sky",
+      sampleRate: 48000,
+    });
+    expect(mocks.neteaseCall.mock.calls.map((call) => call[1].level)).toEqual([
+      "jymaster",
+      "hires",
+    ]);
+  });
+
+  it("环绕声返回有损编码而无损返回 FLAC 时，优先选择无损 FLAC", async () => {
+    mocks.neteaseCall
+      .mockResolvedValueOnce({
+        data: [
+          {
+            url: "https://music.example/sky.aac",
+            level: "sky",
+            type: "aac",
+            sr: 48000,
+            size: 12_000_000,
+            freeTrialInfo: null,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        data: [
+          {
+            url: "https://music.example/lossless.flac",
+            level: "lossless",
+            type: "flac",
+            sr: 44100,
+            size: 30_000_000,
+            freeTrialInfo: null,
+          },
+        ],
+      });
+
+    const result = await resolveNeteaseUrl(sampleTrack, "jymaster");
+    expect(result).toMatchObject({
+      available: true,
+      url: "https://music.example/lossless.flac",
+      level: "lossless",
+      format: "flac",
+    });
+  });
+
+  it("服务端已直接从 jymaster 降级到 lossless 时不重复请求已被跳过的中间档位", async () => {
+    mocks.neteaseCall.mockResolvedValueOnce({
+      data: [
+        {
+          url: "https://music.example/lossless.flac",
+          level: "lossless",
+          type: "flac",
+          sr: 44100,
+          size: 30_000_000,
+          freeTrialInfo: null,
+        },
+      ],
+    });
+
+    const result = await resolveNeteaseUrl(sampleTrack, "jymaster");
+    expect(result).toMatchObject({
+      available: true,
+      url: "https://music.example/lossless.flac",
+      level: "lossless",
+    });
+    expect(mocks.neteaseCall.mock.calls.map((call) => call[1].level)).toEqual(["jymaster"]);
+  });
+
+  it("下载解析在服务端将 jymaster 降级到 16-bit 环绕声时，继续取回 24-bit Hi-Res", async () => {
+    mocks.songDownloadUrl
+      .mockResolvedValueOnce({
+        data: {
+          url: "https://music.example/sky.flac",
+          level: "sky",
+          type: "flac",
+          sr: 48000,
+          size: 40_000_000,
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          url: "https://music.example/hires.flac",
+          level: "hires",
+          type: "flac",
+          sr: 96000,
+          size: 72_000_000,
+        },
+      });
+
+    const result = await resolveNeteaseDownloadUrl(sampleTrack, "jymaster", false);
+    expect(result).toMatchObject({
+      url: "https://music.example/hires.flac",
+      level: "hi-res",
+      sampleRate: 96000,
+    });
+  });
+
   it("超清母带无权益返回空地址时自动降级到无损", async () => {
     mocks.neteaseCall
       .mockResolvedValueOnce({ data: [{ url: null, fee: 1 }] })

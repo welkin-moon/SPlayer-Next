@@ -9,6 +9,7 @@ import {
 } from "@/stores/download";
 import type { AudioQuality, Track } from "@shared/types/player";
 import {
+  compareQualitySpecs,
   formatBitDepth,
   formatBitRate,
   formatChannels,
@@ -27,6 +28,8 @@ import {
   getQualityLabel,
   getQualityLevel,
   getTrackFileSize,
+  hasKnownQualityInfo,
+  isLosslessCodec,
   isLosslessQuality,
   mapNeteaseLevelToQuality,
   normalizePersistedQualityLevel,
@@ -50,19 +53,49 @@ describe("音质档位与映射", () => {
     expect(getEffectiveQualityLevel("master" as never, "qqmusic")).toBe("hi-res");
   });
 
-  it("在线音质档位按升序与降序对称排列", () => {
+  it("在线音质档位按无损优先、高位深优先、同位深高采样率优先对称排列", () => {
     expect(ONLINE_QUALITY_LEVELS).toEqual([
       "lq",
       "sq",
       "hq",
+      "vivid",
       "lossless",
-      "hi-res",
       "jyeffect",
       "sky",
-      "vivid",
+      "hi-res",
       "jymaster",
     ]);
     expect(QUALITY_LEVELS_DESC).toEqual([...ONLINE_QUALITY_LEVELS].reverse());
+  });
+
+  it("客观音质比较按 无损优先 → 位深(bit)优先 → 同位深采样率(Hz)优先 排序", () => {
+    // 24-bit/96kHz Hi-Res 必须高于 16-bit/48kHz 两个全景音档位
+    expect(
+      compareQualitySpecs(
+        { level: "hi-res", codec: "flac", bitsPerSample: 24, sampleRate: 96000 },
+        { level: "sky", codec: "flac", bitsPerSample: 16, sampleRate: 48000 },
+      ),
+    ).toBeGreaterThan(0);
+    expect(
+      compareQualitySpecs(
+        { level: "hi-res", codec: "flac", bitsPerSample: 24, sampleRate: 96000 },
+        { level: "jyeffect", codec: "flac", bitsPerSample: 16, sampleRate: 48000 },
+      ),
+    ).toBeGreaterThan(0);
+    // 同为 16-bit 无损时，48kHz 高于 44.1kHz
+    expect(
+      compareQualitySpecs(
+        { level: "sky", codec: "flac", bitsPerSample: 16, sampleRate: 48000 },
+        { level: "lossless", codec: "flac", bitsPerSample: 16, sampleRate: 44100 },
+      ),
+    ).toBeGreaterThan(0);
+    // 无损 FLAC 始终高于有损 AAC 环绕声
+    expect(
+      compareQualitySpecs(
+        { level: "lossless", codec: "flac", bitsPerSample: 16, sampleRate: 44100 },
+        { level: "sky", codec: "aac", bitsPerSample: 16, sampleRate: 48000 },
+      ),
+    ).toBeGreaterThan(0);
   });
 
   it("按来源能力过滤可选档位，非网易云不暴露网易云专属高阶档位", () => {
@@ -154,6 +187,45 @@ describe("音质档位与映射", () => {
         channels: 2,
       }),
     ).toBe("hq");
+    expect(
+      getQualityLevel({
+        codec: "flac",
+        sampleRate: 48000,
+        bitsPerSample: 24,
+        bitRate: 1800000,
+        channels: 2,
+      }),
+    ).toBe("hi-res");
+    expect(
+      getQualityLevel({
+        codec: "pcm_s24le",
+        sampleRate: 96000,
+        bitsPerSample: 24,
+        bitRate: 4608000,
+        channels: 2,
+      }),
+    ).toBe("hi-res");
+    expect(isLosslessCodec("pcm_s24le")).toBe(true);
+    expect(isLosslessCodec("dsd_lsbf")).toBe(true);
+    expect(isLosslessCodec("wv")).toBe(true);
+    expect(
+      getQualityLevel({
+        codec: "mp3",
+        sampleRate: 44100,
+        bitsPerSample: 16,
+        bitRate: 319800,
+        channels: 2,
+      }),
+    ).toBe("hq");
+    expect(
+      hasKnownQualityInfo({
+        codec: "unknown",
+        sampleRate: 44100,
+        bitsPerSample: 0,
+        bitRate: 0,
+        channels: 2,
+      }),
+    ).toBe(false);
     expect(getQualityLevel(undefined)).toBe("lq");
   });
 });
@@ -201,6 +273,13 @@ describe("最高已知档位标签", () => {
         duration: 0,
       }),
     ).toBeUndefined();
+    expect(
+      getHighestKnownQualityLabel({
+        ...base,
+        quality: { ...base.quality, level: "sky" },
+        qualitySizes: { "hi-res": 57_000_000 },
+      }),
+    ).toBe("Hi-Res");
     expect(
       getHighestKnownQualityLabel({ ...base, source: "ytmusic", qualitySizes: { hq: 5_000_000 } }),
     ).toBe("HQ");

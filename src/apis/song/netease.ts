@@ -1,9 +1,12 @@
 import type { Track } from "@shared/types/player";
 import { ErrorCode } from "@shared/types/errors";
 import {
+  compareQualitySpecs,
+  getTierReferenceSpec,
   mapNeteaseLevelToQuality,
   normalizePersistedQualityLevel,
   NETEASE_LEVEL,
+  type QualityComparableSpec,
   type QualityLevel,
 } from "@/utils/quality";
 import { netease as neteaseApi, neteaseCall } from "@/apis/netease";
@@ -12,17 +15,66 @@ import { songsToTracks } from "@/utils/format/netease";
 
 export { mapNeteaseLevelToQuality, NETEASE_LEVEL };
 
-/** 网易云各音质档位在官方接口不可用时的自动降级链 */
+/** 网易云各音质档位在官方接口不可用时的自动降级链（按 无损优先 → 位深 bit 优先 → 同位深采样率 Hz 优先） */
 const NETEASE_FALLBACK_CHAINS: Record<QualityLevel, readonly QualityLevel[]> = {
-  jymaster: ["jymaster", "hi-res", "lossless", "hq"],
-  vivid: ["vivid", "hi-res", "lossless", "hq"],
-  sky: ["sky", "jyeffect", "hi-res", "lossless", "hq"],
-  jyeffect: ["jyeffect", "hi-res", "lossless", "hq"],
-  "hi-res": ["hi-res", "lossless", "hq"],
+  jymaster: ["jymaster", "hi-res", "sky", "jyeffect", "lossless", "hq"],
+  "hi-res": ["hi-res", "sky", "jyeffect", "lossless", "hq"],
+  sky: ["sky", "jyeffect", "lossless", "hq"],
+  jyeffect: ["jyeffect", "lossless", "hq"],
   lossless: ["lossless", "hq"],
+  vivid: ["vivid", "hq"],
   hq: ["hq"],
   sq: ["sq"],
   lq: ["lq"],
+};
+
+/** 网易云服务端 song/url/v1 自身默认降级顺位（用于判断服务端自动降级已跳过哪些档位，避免多余请求） */
+const NETEASE_SERVER_ORDER: readonly QualityLevel[] = [
+  "jymaster",
+  "vivid",
+  "sky",
+  "jyeffect",
+  "hi-res",
+  "lossless",
+  "hq",
+  "sq",
+  "lq",
+];
+
+/** 属于网易云 SVIP/高阶环绕且权限不低于 Hi-Res 的档位 */
+const NETEASE_SURROUND_LEVELS = new Set<QualityLevel>(["sky", "jyeffect"]);
+
+/** 构造用于音质比较的规格对象 */
+const toComparableSpec = (item: {
+  level?: QualityLevel;
+  format?: string;
+  sampleRate?: number;
+  bitRate?: number;
+}): QualityComparableSpec => ({
+  level: item.level,
+  codec: item.format,
+  sampleRate: item.sampleRate,
+  bitRate: item.bitRate,
+});
+
+/**
+ * 当服务端对某次请求自动降级返回了较低档位时，标记网易云服务端顺序中介于两者之间的已跳过档位
+ * 例如：请求 jymaster 直接返回 lossless，则服务端已按自身顺序跳过 vivid / sky / jyeffect / hi-res；
+ * 但若请求 jymaster 被服务端降级为 sky/jyeffect（16-bit 环绕），hi-res（24-bit/96kHz）尚未被尝试，必须保留继续探测。
+ */
+const markServerSkippedLevels = (
+  requested: QualityLevel,
+  returned: QualityLevel | undefined,
+  skipped: Set<QualityLevel>,
+): void => {
+  if (!returned || returned === requested) return;
+  const reqIdx = NETEASE_SERVER_ORDER.indexOf(requested);
+  const retIdx = NETEASE_SERVER_ORDER.indexOf(returned);
+  if (reqIdx < 0 || retIdx <= reqIdx) return;
+  for (let i = reqIdx + 1; i < retIdx; i++) {
+    skipped.add(NETEASE_SERVER_ORDER[i]);
+  }
+  skipped.add(returned);
 };
 
 /** 原生音频加载失败时继续试标准/低码率，不能仅在高音质取址失败时降级。 */
@@ -62,6 +114,9 @@ export type NeteasePlayUrlResult =
       refreshAt?: number;
       level?: QualityLevel;
       size?: number;
+      format?: string;
+      sampleRate?: number;
+      bitRate?: number;
       /** 仅命中试听时附带更高档位遇到的分类失败原因（如 VIP 限制） */
       fallbackErrorCode?: ErrorCode;
     }
@@ -95,9 +150,15 @@ export const classifyNeteasePlayUrl = (
     level?: unknown;
     size?: unknown;
     expi?: unknown;
+    type?: unknown;
+    sr?: unknown;
+    br?: unknown;
   };
   if (typeof data.url === "string" && data.url) {
     const rawSize = Number(data.size);
+    const rawSr = Number(data.sr);
+    const rawBr = Number(data.br);
+    const rawType = typeof data.type === "string" ? data.type.trim().toLowerCase() : "";
     const ttlMs = typeof data.expi === "number" ? data.expi * 1000 : NaN;
     const refreshAt = Number.isSafeInteger(ttlMs) && ttlMs > 0 ? requestedAt + ttlMs : undefined;
     return {
@@ -107,6 +168,9 @@ export const classifyNeteasePlayUrl = (
       refreshAt,
       level: mapNeteaseLevelToQuality(data.level),
       size: Number.isFinite(rawSize) && rawSize > 0 ? rawSize : undefined,
+      ...(rawType ? { format: rawType } : {}),
+      ...(Number.isFinite(rawSr) && rawSr > 0 ? { sampleRate: rawSr } : {}),
+      ...(Number.isFinite(rawBr) && rawBr > 0 ? { bitRate: rawBr } : {}),
     };
   }
   const fee = Number(data.fee);
@@ -144,11 +208,25 @@ const requestPlayUrlWithFallback = async (
   exact = false,
 ): Promise<NeteasePlayUrlResult> => {
   const candidates = exact ? [songLevel] : getNeteaseFallbackChain(songLevel);
-  let trialResult: Extract<NeteasePlayUrlResult, { available: true }> | null = null;
+  type AvailablePlayUrl = Extract<NeteasePlayUrlResult, { available: true }>;
+  let bestFull: AvailablePlayUrl | null = null;
+  let bestFullSpec: QualityComparableSpec | null = null;
+  let trialResult: AvailablePlayUrl | null = null;
   let bestErrorCode: ErrorCode | null = null;
   let lastThrownError: unknown = null;
+  const skippedLevels = new Set<QualityLevel>();
 
-  for (const candidate of candidates) {
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    if (!exact) {
+      if (skippedLevels.has(candidate)) continue;
+      if (
+        bestFullSpec &&
+        compareQualitySpecs(getTierReferenceSpec(candidate), bestFullSpec) <= 0
+      ) {
+        continue;
+      }
+    }
     if (shouldContinue && !shouldContinue()) return { available: false, cancelled: true };
     const requestedAt = Date.now();
     let body: { data?: unknown[] };
@@ -168,15 +246,53 @@ const requestPlayUrlWithFallback = async (
     if (shouldContinue && !shouldContinue()) return { available: false, cancelled: true };
     const classified = classifyNeteasePlayUrl(body?.data?.[0], requestedAt);
     if (classified.available) {
-      if (!classified.isTrial) return classified;
-      if (!trialResult) trialResult = classified;
+      if (!classified.isTrial) {
+        if (exact) return classified;
+        const effectiveSpec = toComparableSpec({
+          ...classified,
+          level: classified.level ?? candidate,
+        });
+        if (!bestFullSpec || compareQualitySpecs(effectiveSpec, bestFullSpec) > 0) {
+          bestFull = classified;
+          bestFullSpec = effectiveSpec;
+        }
+        // 精准命中当前请求档位且已不劣于已有候选时直接返回
+        if (!classified.level || classified.level === candidate) {
+          const remainingCanBeat = candidates
+            .slice(i + 1)
+            .some(
+              (next) =>
+                !skippedLevels.has(next) &&
+                compareQualitySpecs(getTierReferenceSpec(next), bestFullSpec!) > 0,
+            );
+          if (!remainingCanBeat) return bestFull!;
+        } else {
+          // 服务端自动降级：标记服务端已跳过的中间档位，保留更高位深/采样率（如 hi-res）继续探测
+          markServerSkippedLevels(candidate, classified.level, skippedLevels);
+        }
+        continue;
+      }
+      if (
+        !trialResult ||
+        compareQualitySpecs(toComparableSpec(classified), toComparableSpec(trialResult)) > 0
+      ) {
+        trialResult = classified;
+      }
       continue;
     }
     if (!classified.cancelled) {
       bestErrorCode = pickHigherPriorityError(bestErrorCode, classified.errorCode);
+      // 账号对 hi-res 明确无 VIP 权限时，跳过需要更高 SVIP 的环绕档位直接尝试无损/极高
+      if (
+        candidate === "hi-res" &&
+        classified.errorCode === ErrorCode.NETEASE_VIP_REQUIRED
+      ) {
+        for (const surround of NETEASE_SURROUND_LEVELS) skippedLevels.add(surround);
+      }
     }
   }
 
+  if (bestFull) return bestFull;
   if (trialResult) {
     return bestErrorCode ? { ...trialResult, fallbackErrorCode: bestErrorCode } : trialResult;
   }
@@ -249,6 +365,8 @@ export interface NeteaseDownloadSource {
   /** 体积（字节） */
   size?: number;
   level?: QualityLevel;
+  sampleRate?: number;
+  bitRate?: number;
 }
 
 /**
@@ -263,13 +381,19 @@ const fetchNeteaseDownloadSource = async (
 ): Promise<NeteaseDownloadSource | null> => {
   try {
     const body = await neteaseApi.song_download_url({ id, level });
-    const item = body?.data;
+    const item = body?.data as
+      | (NonNullable<typeof body.data> & { sr?: unknown; br?: unknown; level?: unknown })
+      | undefined;
     if (!item?.url) return null;
+    const sr = Number(item.sr);
+    const br = Number(item.br);
     return {
       url: item.url,
       format: item.type,
       size: item.size,
-      level: mapNeteaseLevelToQuality("level" in item ? item.level : undefined),
+      level: mapNeteaseLevelToQuality(item.level),
+      ...(Number.isFinite(sr) && sr > 0 ? { sampleRate: sr } : {}),
+      ...(Number.isFinite(br) && br > 0 ? { bitRate: br } : {}),
     };
   } catch {
     return null;
@@ -288,13 +412,23 @@ const fetchNeteasePlaySource = async (
 ): Promise<NeteaseDownloadSource | null> => {
   try {
     const body = await neteaseApi.song_url({ id, level });
-    const item = body?.data?.[0];
+    const item = body?.data?.[0] as
+      | (NonNullable<NonNullable<typeof body.data>[number]> & {
+          sr?: unknown;
+          br?: unknown;
+          level?: unknown;
+        })
+      | undefined;
     if (!item?.url || item.freeTrialInfo) return null;
+    const sr = Number(item.sr);
+    const br = Number(item.br);
     return {
       url: item.url,
       format: item.type,
       size: item.size,
-      level: mapNeteaseLevelToQuality("level" in item ? item.level : undefined),
+      level: mapNeteaseLevelToQuality(item.level),
+      ...(Number.isFinite(sr) && sr > 0 ? { sampleRate: sr } : {}),
+      ...(Number.isFinite(br) && br > 0 ? { bitRate: br } : {}),
     };
   } catch {
     return null;
@@ -303,7 +437,7 @@ const fetchNeteasePlaySource = async (
 
 /**
  * 解析 Track 的官方下载源
- * 默认走官方下载接口（客户端下载），无果时回落播放接口，并按降级链尝试更低档位；
+ * 默认走官方下载接口（客户端下载），无果时回落播放接口，并按 位深优先 → 采样率优先 降级链挑选最优档位；
  * 「模拟播放下载」开启时只用播放接口，避免占用每日下载次数
  * @param track - track.id 为 songId
  * @param songLevel - 下载音质
@@ -315,14 +449,44 @@ export const resolveNeteaseDownloadUrl = async (
   songLevel: QualityLevel,
   usePlayback = false,
 ): Promise<NeteaseDownloadSource | null> => {
-  for (const candidate of getNeteaseFallbackChain(songLevel)) {
-    const level = NETEASE_LEVEL[candidate];
-    if (!usePlayback) {
-      const downloaded = await fetchNeteaseDownloadSource(track.id, level);
-      if (downloaded) return downloaded;
+  const candidates = getNeteaseFallbackChain(songLevel);
+  let best: NeteaseDownloadSource | null = null;
+  let bestSpec: QualityComparableSpec | null = null;
+  const skippedLevels = new Set<QualityLevel>();
+
+  for (let i = 0; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    if (skippedLevels.has(candidate)) continue;
+    if (bestSpec && compareQualitySpecs(getTierReferenceSpec(candidate), bestSpec) <= 0) {
+      continue;
     }
-    const played = await fetchNeteasePlaySource(track.id, level);
-    if (played) return played;
+    const level = NETEASE_LEVEL[candidate];
+    let hit: NeteaseDownloadSource | null = null;
+    if (!usePlayback) {
+      hit = await fetchNeteaseDownloadSource(track.id, level);
+    }
+    if (!hit) {
+      hit = await fetchNeteasePlaySource(track.id, level);
+    }
+    if (!hit) continue;
+    // 接口未返回 level 字段时按当前请求档位视为命中
+    const effectiveSpec = toComparableSpec({ ...hit, level: hit.level ?? candidate });
+    if (!bestSpec || compareQualitySpecs(effectiveSpec, bestSpec) > 0) {
+      best = hit;
+      bestSpec = effectiveSpec;
+    }
+    if (!hit.level || hit.level === candidate) {
+      const remainingCanBeat = candidates
+        .slice(i + 1)
+        .some(
+          (next) =>
+            !skippedLevels.has(next) &&
+            compareQualitySpecs(getTierReferenceSpec(next), bestSpec!) > 0,
+        );
+      if (!remainingCanBeat) return best;
+    } else {
+      markServerSkippedLevels(candidate, hit.level, skippedLevels);
+    }
   }
-  return null;
+  return best;
 };
