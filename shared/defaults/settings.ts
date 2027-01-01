@@ -199,6 +199,8 @@ export const defaultSystemConfig: SystemConfig = {
     },
     neteaseScrobbleEnabled: false,
     neteaseScrobbleMode: "legacy",
+    vocalSeparationEnabled: false,
+    keepVocalBalanceOnTrackChange: true,
     registerOrpheusProtocol: false,
   },
   windowStates: {

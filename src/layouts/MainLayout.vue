@@ -231,4 +231,6 @@ const playerBarInnerClass = computed(() => {
   <SourceAggregateDialog />
   <!-- 输出信息弹窗 -->
   <AudioInfoDialog />
+  <!-- 人声分离弹窗 -->
+  <VocalBalanceDialog />
 </template>

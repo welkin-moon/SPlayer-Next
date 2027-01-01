@@ -48,6 +48,7 @@ import { syncUpdateChannel } from "@main/services/updater";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
 import { pruneLocalLyricRepos } from "@main/services/localLyricRepo";
 import { cancelKugouQrLogin } from "@main/apis/kugou/modules/login_qr";
+import { syncVocalSettings } from "@main/ipc/vocalBalance";
 
 /**
  * 应用配置写入后的主进程副作用
@@ -61,6 +62,11 @@ export const applyConfigChange = (
   previousEqualizer?: EqualizerSettings,
 ): void => {
   switch (keyPath) {
+    case "system":
+    case "system.vocalSeparationEnabled":
+    case "system.keepVocalBalanceOnTrackChange":
+      syncVocalSettings();
+      break;
     case "localLyric":
     case "localLyric.repoDirs":
     case "localLyric.enableLocalLyricOverride":
