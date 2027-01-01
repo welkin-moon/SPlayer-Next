@@ -178,12 +178,12 @@ onBeforeUnmount(() => {
     <header class="lan-header flex min-w-0 items-center gap-2 border-b border-outline-variant/60">
       <RouterLink
         :to="{ name: 'home' }"
-        aria-label="SPlayer Next"
+        aria-label="SPlayer-Nexts"
         class="brand min-h-11 shrink-0 flex items-center gap-2 rounded-xl font-semibold"
         @click="view = null"
       >
         <img src="/icons/logo.svg" alt="" class="size-9" />
-        <span class="brand-name hidden">SPlayer Next</span>
+        <span class="brand-name hidden">SPlayer-Nexts</span>
       </RouterLink>
       <form
         class="lan-search flex min-w-0 flex-1 items-center"

@@ -1,7 +1,7 @@
 {
-  "name": "splayer-next",
-  "productName": "SPlayer-Next",
-  "desktopName": "top.imsyy.splayer_next",
+  "name": "splayer-nexts",
+  "productName": "SPlayer-Nexts",
+  "desktopName": "top.imsyy.splayer_nexts",
   "version": "1.2.1",
   "description": "Cross-platform desktop music player with rich lyric support and wide audio format compatibility",
   "type": "module",

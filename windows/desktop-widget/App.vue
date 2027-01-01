@@ -44,7 +44,7 @@ const getLineText = (line: LyricLine | undefined): string =>
   line ? line.words.map((w) => w.word).join("") : "";
 
 const coverSrc = computed<string>(() => track.value?.cover || DEFAULT_COVER);
-const titleText = computed<string>(() => track.value?.title || "SPlayer Next");
+const titleText = computed<string>(() => track.value?.title || "SPlayer-Nexts");
 const artistText = computed<string>(() =>
   track.value ? formatArtists(track.value.artists) || "Unknown Artist" : "Ready to play",
 );
@@ -471,7 +471,7 @@ onBeforeUnmount(() => {
             </div>
           </template>
           <div v-else class="lyric-empty">
-            {{ track ? artistText : "SPlayer Next" }}
+            {{ track ? artistText : "SPlayer-Nexts" }}
           </div>
         </div>
 

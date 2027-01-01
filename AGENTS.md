@@ -1,6 +1,6 @@
 # AGENTS.md
 
-SPlayer-Next is a desktop music player built with Electron, Vue 3, TypeScript, and Rust.
+SPlayer-Nexts is a desktop music player built with Electron, Vue 3, TypeScript, and Rust.
 
 ## Development
 

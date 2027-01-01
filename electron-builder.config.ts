@@ -31,8 +31,8 @@ if (updateChannel !== inferredUpdateChannel) {
 }
 
 const config: Configuration = {
-  appId: "top.imsyy.splayer-next",
-  productName: "SPlayer-Next",
+  appId: "top.imsyy.splayer-nexts",
+  productName: "SPlayer-Nexts",
   copyright: "Copyright © imsyy 2025",
   directories: { buildResources: "public" },
   fileAssociations,
@@ -119,7 +119,7 @@ const config: Configuration = {
     },
   ],
   win: {
-    executableName: "SPlayer-Next",
+    executableName: "SPlayer-Nexts",
     icon: "public/icons/logo.ico",
     artifactName: "${productName}-${version}-${arch}-portable.${ext}",
     forceCodeSigning: false,
@@ -128,7 +128,7 @@ const config: Configuration = {
   },
   nsis: {
     oneClick: false,
-    guid: "top.imsyy.splayer-next",
+    guid: "top.imsyy.splayer-nexts",
     installerIcon: "public/icons/logo.ico",
     uninstallerIcon: "public/icons/logo.ico",
     installerHeader: "build/installer/header.bmp",
@@ -137,15 +137,15 @@ const config: Configuration = {
     include: "build/installer/installer.nsh",
     installerLanguages: ["en_US", "zh_CN"],
     artifactName: "${productName}-${version}-${arch}-setup.${ext}",
-    shortcutName: "SPlayer Next",
-    uninstallDisplayName: "SPlayer Next",
+    shortcutName: "SPlayer-Nexts",
+    uninstallDisplayName: "SPlayer-Nexts",
     createDesktopShortcut: "always",
     allowElevation: true,
     allowToChangeInstallationDirectory: true,
     license: "build/license.txt",
   },
   mac: {
-    executableName: "SPlayer-Next",
+    executableName: "SPlayer-Nexts",
     icon: "public/icons/icon.icns",
     artifactName: "${productName}-${version}-${arch}.${ext}",
     identity: null,
@@ -171,7 +171,7 @@ const config: Configuration = {
     artifactName: "${productName}-${version}-${arch}.${ext}",
   },
   linux: {
-    executableName: "SPlayer-Next",
+    executableName: "SPlayer-Nexts",
     icon: "public/icons/favicon-512x512.png",
     artifactName: "${name}-${version}-${arch}.${ext}",
     maintainer: "imsyy.top",

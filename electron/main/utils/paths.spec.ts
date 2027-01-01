@@ -35,7 +35,7 @@ describe("便携模式路径解析", () => {
     delete process.env.SPLAYER_PORTABLE;
     tempRoot = mkdtempSync(path.join(tmpdir(), "splayer-portable-"));
     state.isPackaged = true;
-    state.exePath = path.join(tempRoot, "SPlayer-Next.exe");
+    state.exePath = path.join(tempRoot, "SPlayer-Nexts.exe");
     state.defaultUserData = path.join(tempRoot, "AppData");
     state.currentUserData = state.defaultUserData;
     Object.defineProperty(process, "platform", { value: "win32", configurable: true });

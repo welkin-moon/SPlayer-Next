@@ -7,7 +7,7 @@ const password = ref("");
 const pending = ref<"session" | "pair" | null>("session");
 const problem = ref<"invalid" | "connection" | "rejected" | "session" | "limited" | null>(null);
 const desktopPath = computed(() =>
-  chinese.value ? "SPlayer Next 设置 → 局域网网页" : "SPlayer Next Settings → LAN Web Player",
+  chinese.value ? "SPlayer-Nexts 设置 → 局域网网页" : "SPlayer-Nexts Settings → LAN Web Player",
 );
 
 const feedback = computed(() => {
@@ -107,7 +107,7 @@ watch(lanSession, (paired, wasPaired) => {
     >
       <div class="mb-5 flex items-center gap-3 font-semibold">
         <img src="/icons/logo.svg" alt="" class="size-10" />
-        <span>SPlayer Next</span>
+        <span>SPlayer-Nexts</span>
       </div>
       <h1 id="pair-title" class="text-2xl font-bold sm:text-3xl">
         {{ chinese ? "连接电脑播放器" : "Connect to your player" }}

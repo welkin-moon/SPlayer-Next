@@ -178,7 +178,7 @@ jobs:
       - name: Upload Artifact
         uses: actions/upload-artifact@v7
         with:
-          name: SPlayer-Next-${{ matrix.target }}
+          name: SPlayer-Nexts-${{ matrix.target }}
           path: dist/*.*
           compression-level: 0
           if-no-files-found: error

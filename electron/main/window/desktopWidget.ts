@@ -412,7 +412,7 @@ export const createDesktopWidgetWindow = (): BrowserWindow => {
     y: initialPos.y,
     minWidth: 1,
     minHeight: 1,
-    title: "SPlayer-Next - Desktop Widget",
+    title: "SPlayer-Nexts - Desktop Widget",
     frame: false,
     transparent: true,
     hasShadow: false,
