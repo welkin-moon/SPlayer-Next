@@ -181,7 +181,7 @@ defineExpose({ refresh });
               :size="24"
               class="shrink-0 [&>path]:fill-current [&>path:first-child]:opacity-30"
             />
-            <span class="font-logo text-lg">SPlayer Next</span>
+            <span class="font-logo text-lg">SPlayer-Nexts</span>
           </div>
           <div class="flex flex-col gap-1.5">
             <h2 class="text-2xl font-semibold leading-tight">{{ title }}</h2>

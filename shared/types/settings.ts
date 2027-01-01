@@ -364,7 +364,7 @@ export interface McpAgentApp {
   name: string;
   /** 配置文件路径 */
   configPath: string;
-  /** 是否已配置 splayer-next */
+  /** 是否已配置 splayer-nexts */
   configured: boolean;
   /** 是否支持自动写入配置 */
   injectable: boolean;
@@ -572,6 +572,10 @@ export interface SystemConfig {
     neteaseScrobbleEnabled: boolean;
     /** 播放日志上报协议 */
     neteaseScrobbleMode: NeteaseScrobbleMode;
+    /** 启用人声分离 */
+    vocalSeparationEnabled: boolean;
+    /** 切歌时保留人声分离效果 */
+    keepVocalBalanceOnTrackChange: boolean;
     /** 注册为 Orpheus 协议处理程序，抢占网页端「用客户端打开」 */
     registerOrpheusProtocol: boolean;
   };

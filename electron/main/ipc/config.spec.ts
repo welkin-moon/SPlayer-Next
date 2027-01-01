@@ -75,6 +75,7 @@ vi.mock("@main/services/mcp/http", () => ({}));
 vi.mock("@main/services/orpheus", () => ({}));
 vi.mock("@main/services/thumbnail", () => ({}));
 vi.mock("@main/apis/kugou/modules/login_qr", () => ({ cancelKugouQrLogin: vi.fn() }));
+vi.mock("./vocalBalance", () => ({ syncVocalSettings: vi.fn() }));
 
 import { registerConfigIpc } from "./config";
 

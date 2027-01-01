@@ -294,7 +294,7 @@ async fn run_mpris_loop(
     let mut cover_guard: Option<NamedTempFile> = None;
 
     let pid = process::id();
-    let identity = format!("splayer_next.instance{pid}");
+    let identity = format!("splayer_nexts.instance{pid}");
 
     let player = Player::builder(&identity)
         .can_play(true)
@@ -306,8 +306,8 @@ async fn run_mpris_loop(
         .minimum_rate(0.5)
         .maximum_rate(2.0)
         .playback_status(MprisPlaybackStatus::Stopped)
-        .identity("SPlayer-Next")
-        .desktop_entry("top.imsyy.splayer_next")
+        .identity("SPlayer-Nexts")
+        .desktop_entry("top.imsyy.splayer_nexts")
         .build()
         .await
         .map_err(|e| anyhow::anyhow!("MPRIS 初始化失败: {e}"))?;

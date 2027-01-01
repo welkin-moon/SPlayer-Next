@@ -6,6 +6,7 @@ import { setConfigValue } from "@main/store/applyChange";
 import { pruneLocalLyricRepos } from "@main/services/localLyricRepo";
 import type { ConfigPath } from "@main/store/types";
 import { systemLog } from "@main/utils/logger";
+import { syncVocalSettings } from "./vocalBalance";
 import { getUpdateState, syncUpdateChannel } from "@main/services/updater";
 import { UPDATE_CHANNELS } from "@shared/types/settings";
 import {
@@ -18,6 +19,7 @@ import {
   type ConfigReplaceOptions,
 } from "@shared/config/backup";
 import { refreshPowerBlocker } from "@main/utils/powerBlocker";
+
 /** 注册配置相关 IPC */
 export const registerConfigIpc = (): void => {
   ipcMain.handle("config:get", (_event, keyPath: string) => store.get(keyPath as ConfigPath));
@@ -35,6 +37,7 @@ export const registerConfigIpc = (): void => {
     if (getUpdateState().phase === "installing") throw new Error("安装启动中，无法重置配置");
     store.clear();
     pruneLocalLyricRepos();
+    syncVocalSettings();
     syncUpdateChannel();
     refreshPowerBlocker();
     return store.store;
@@ -48,6 +51,7 @@ export const registerConfigIpc = (): void => {
       if (!isPlainRecord(payload)) throw new Error("无效的配置数据");
       store.replaceAll(payload, options);
       pruneLocalLyricRepos();
+      syncVocalSettings();
       syncUpdateChannel();
       refreshPowerBlocker();
       return store.store;

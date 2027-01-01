@@ -12,7 +12,7 @@ import { registerSettingsTools } from "./tools/settings";
  */
 export const createMcpServer = (): McpServer => {
   const server = new McpServer({
-    name: "splayer-next",
+    name: "splayer-nexts",
     version: appVersion,
   });
 

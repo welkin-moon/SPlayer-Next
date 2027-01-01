@@ -180,6 +180,7 @@ declare module 'vue' {
     IconLucideSkipForward: typeof import('~icons/lucide/skip-forward')['default']
     IconLucideTextQuote: typeof import('~icons/lucide/text-quote')['default']
     IconLucideTextSearch: typeof import('~icons/lucide/text-search')['default']
+    IconLucideThumbsUp: typeof import('~icons/lucide/thumbs-up')['default']
     IconLucideTrash: typeof import('~icons/lucide/trash')['default']
     IconLucideTrash2: typeof import('~icons/lucide/trash2')['default']
     IconLucideTriangleAlert: typeof import('~icons/lucide/triangle-alert')['default']
@@ -359,6 +360,8 @@ declare module 'vue' {
     TrackInfo: typeof import('./src/components/player/TrackInfo.vue')['default']
     UiZoomDialog: typeof import('./src/components/modals/UiZoomDialog.vue')['default']
     UpdateDialog: typeof import('./src/components/modals/UpdateDialog.vue')['default']
+    VocalBalanceDialog: typeof import('./src/components/modals/VocalBalanceDialog.vue')['default']
+    VocalSeparationModel: typeof import('./src/components/settings/custom/VocalSeparationModel.vue')['default']
     WindowControls: typeof import('./src/components/layout/WindowControls.vue')['default']
   }
 }

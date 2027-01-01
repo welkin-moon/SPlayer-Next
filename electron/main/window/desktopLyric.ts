@@ -306,7 +306,7 @@ export const createDesktopLyricWindow = (): BrowserWindow => {
     maxWidth: isVertical ? initialWidth : MAX_LONG_SIDE,
     minHeight: isVertical ? MIN_LONG_SIDE : initialHeight,
     maxHeight: isVertical ? MAX_LONG_SIDE : initialHeight,
-    title: "SPlayer-Next - Desktop Lyric",
+    title: "SPlayer-Nexts - Desktop Lyric",
     frame: false,
     transparent: true,
     hasShadow: false,
