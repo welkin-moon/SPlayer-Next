@@ -1,6 +1,7 @@
 import type { Ref } from "vue";
 import type { PlaybackContext, Track } from "@shared/types/player";
 import {
+  formatQualitySpecTag,
   getAudioQualityFields,
   getLoadedAudioQuality,
   getQualityMenuRow,
@@ -123,9 +124,10 @@ export const useTrackMenu = (
         ? getAudioQualityFields(loaded.value.quality, t)
             .map(({ value }) => value)
             .join(" · ")
-        : loaded.value.level && QUALITY_LABELS[loaded.value.level]
+        : loaded.value.level &&
+          (formatQualitySpecTag(loaded.value.quality, loaded.value.level) ??
+            QUALITY_LABELS[loaded.value.level])
       : undefined;
-    const downloadLevels = getTrackQualityLevels(track.value, "desc", loaded.value.level);
     const isLocal = source === "local";
     const isCue = !!track.value?.cuePath;
     const showCloudRemove = isCloudView && track.value?.cloud === true;
@@ -143,7 +145,8 @@ export const useTrackMenu = (
         children: current
           ? qualityLevels.value.map((level) => ({
               key: "playQuality:" + level,
-              label: QUALITY_LABELS[level],
+              label:
+                formatQualitySpecTag(current.qualitySpecs?.[level], level) ?? QUALITY_LABELS[level],
               ...getQualityMenuRow(
                 current,
                 level,
@@ -203,13 +206,18 @@ export const useTrackMenu = (
           source !== "plugin" &&
           !!options.onDownload &&
           settings.system.download.enabled,
-        children: buildDownloadQualityItems(t("download.qualityDefault"), "download:", track.value)
-          .filter(
-            (item) =>
-              !isPlatform(source) ||
-              item.key === "download:" ||
-              downloadLevels.includes(item.key.slice("download:".length) as QualityLevel),
-          )
+        children: buildDownloadQualityItems(
+          t("download.qualityDefault"),
+          "download:",
+          track.value,
+          settings.system.download.quality,
+        )
+          .filter((item) => {
+            if (!isPlatform(source) || item.key === "download:") return true;
+            const level = item.key.slice("download:".length) as QualityLevel;
+            if (level === "jymaster" && track.value?.availableMaster === false) return false;
+            return track.value?.qualitySizes?.[level] !== 0;
+          })
           .map((item) => {
             // 下载子菜单与播放音质菜单共享同档的实际播放/文件/缓存状态。
             if (!current || item.key === "download:") return item;

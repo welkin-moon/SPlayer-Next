@@ -12,10 +12,14 @@ import { useCopyText } from "@/composables/useCopyText";
 import { useRouteScrollMemory } from "@/composables/useRouteScrollMemory";
 import { useCollectionSubscribe } from "@/composables/collection/useCollectionSubscribe";
 import { usePlaylistManage } from "@/composables/collection/usePlaylistManage";
+import { buildBatchDownloadQualityItems, useDownload } from "@/composables/useDownload";
+import { useSettingsStore } from "@/stores/settings";
+import type { QualityLevel } from "@/utils/quality";
 import SongList from "@/components/list/SongList.vue";
 import { formatTime } from "@/utils/time";
 import { coverTransitionActive, getCoverPreview } from "@/services/coverTransition";
 import * as player from "@/core/player";
+import IconLucideDownload from "~icons/lucide/download";
 import IconLucidePencil from "~icons/lucide/pencil";
 import IconLucideTrash2 from "~icons/lucide/trash-2";
 import IconLucideListChecks from "~icons/lucide/list-checks";
@@ -25,6 +29,8 @@ import IconCopy from "~icons/lucide/copy";
 const { t } = useI18n();
 const route = useRoute();
 const router = useRouter();
+const settings = useSettingsStore();
+const { enqueueMany } = useDownload();
 const { copy } = useCopyText();
 const { getSavedScrollTop, saveScrollTop } = useRouteScrollMemory("collection");
 
@@ -189,8 +195,32 @@ const editLabel = computed(() => t("collection.edit", { type: typeLabel.value })
 const moreMenuItems = computed<DropdownMenuItem[]>(() => {
   const isOnline = source !== "local" && source !== "streaming";
   const isLocal = source === "local";
+  const downloadableTracks =
+    collection.value?.tracks.filter(
+      (track) => track.source !== "local" && track.source !== "plugin",
+    ) ?? [];
+  const canDownloadAll =
+    !isLocal &&
+    source !== "plugin" &&
+    settings.system.download.enabled &&
+    downloadableTracks.length > 0;
   const list: DropdownMenuItem[] = [
     { key: "batchManage", label: t("songList.batch.manage"), icon: IconLucideListChecks },
+    {
+      key: "downloadAll",
+      label: t("collection.downloadAll"),
+      icon: markRaw(IconLucideDownload),
+      show: canDownloadAll,
+      children: canDownloadAll
+        ? buildBatchDownloadQualityItems(
+            t("download.qualityDefault"),
+            downloadableTracks,
+            source,
+            "downloadAll:",
+            settings.system.download.quality,
+          )
+        : [],
+    },
     { key: "edit", label: editLabel.value, icon: IconLucidePencil, show: manage.canManage.value },
     {
       key: "delete",
@@ -228,6 +258,16 @@ const moreMenuItems = computed<DropdownMenuItem[]>(() => {
 });
 
 const handleMoreMenu = (key: string) => {
+  if (key.startsWith("downloadAll:")) {
+    const tracks =
+      collection.value?.tracks.filter(
+        (track) => track.source !== "local" && track.source !== "plugin",
+      ) ?? [];
+    if (tracks.length === 0) return;
+    const quality = key.slice("downloadAll:".length);
+    void enqueueMany(tracks, quality ? { quality: quality as QualityLevel } : {});
+    return;
+  }
   switch (key) {
     case "batchManage":
       songListRef.value?.enterBatch();

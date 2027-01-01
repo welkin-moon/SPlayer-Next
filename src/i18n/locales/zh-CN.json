@@ -1110,12 +1110,12 @@
       "lq": "标准 (LQ)",
       "sq": "较高 (SQ)",
       "hq": "极高 (HQ)",
-      "lossless": "无损 (Lossless)",
-      "hi-res": "高解析度无损 (Hi-Res)",
-      "jyeffect": "高清臻音 (Spatial)",
-      "sky": "沉浸环绕声 (Sky)",
+      "lossless": "无损 (16-44.1-2.0)",
+      "hi-res": "高解析度无损 (24-96-2.0)",
+      "jyeffect": "高清臻音 (16-48-2.0)",
+      "sky": "沉浸环绕声 (16-48-5.1)",
       "vivid": "臻品音质 (Vivid)",
-      "jymaster": "超清母带 (Master)"
+      "jymaster": "超清母带 (24-192-2.0)"
     },
     "allowTrialPlay": {
       "label": "允许播放试听",
@@ -2716,6 +2716,7 @@
     "tracksAdded": "添加成功，共 {count} 首",
     "alreadyInPlaylist": "歌曲已在歌单中",
     "edit": "编辑{type}",
+    "downloadAll": "下载全部",
     "subscribe": "收藏",
     "unsubscribe": "取消收藏",
     "privacy": {
