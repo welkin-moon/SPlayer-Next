@@ -4,6 +4,7 @@ import {
   getAudioQualityFields,
   getQualityLevel,
   getTrackFileSize,
+  hasKnownQualityInfo,
   type PlaybackAudioQuality,
 } from "@/utils/quality";
 import { formatFileSize } from "@/utils/format";
@@ -42,7 +43,7 @@ const isYTMusic = computed(() => props.track?.source === "ytmusic");
 const fields = computed(() => getAudioQualityFields(props.quality, t));
 const codec = computed(() => fields.value.find(({ key }) => key === "codec")?.value);
 const tierLabel = computed(() => {
-  if (isYTMusic.value || (!props.quality?.level && !codec.value)) {
+  if (isYTMusic.value || !hasKnownQualityInfo(props.quality)) {
     return t("quality.actualPlayback");
   }
   return t("settings.songLevel." + getQualityLevel(props.quality));

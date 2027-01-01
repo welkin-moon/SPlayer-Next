@@ -266,14 +266,14 @@ describe("在线歌曲暂停后地址失效恢复", () => {
     expect(mocks.request.mock.calls.map(([, params]) => params.level)).toEqual([
       "hires",
       "hires",
-      "lossless",
+      "sky",
     ]);
     expect(mocks.load.mock.calls.map(([, options]) => options.startPosition)).toEqual([
       resumePosition,
       resumePosition,
       resumePosition,
     ]);
-    expect(status.resolvedQualityLevel).toBe("lossless");
+    expect(status.resolvedQualityLevel).toBe("sky");
     expect(status.temporaryQualityLevel).toBe("jymaster");
   });
 

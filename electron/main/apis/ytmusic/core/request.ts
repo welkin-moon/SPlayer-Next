@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { fetchWithYTMusicProxy } from "@main/utils/proxy";
-import { getYTMusicSessionSnapshot } from "./session";
+import { getYTMusicSessionSnapshot, mergeYTMusicResponseCookies } from "./session";
 import { YTM_CLIENTS, YTM_REQUEST_TIMEOUT_MS } from "./config";
 import type { YTMClientId } from "./types";
 
@@ -37,6 +37,8 @@ export interface InnerTubeRequestOptions {
   timeoutMs?: number;
   /** 显式传入的 Cookie 快照，用于验证候选凭据或绑定多步请求到同一会话 */
   cookies?: Record<string, string>;
+  /** 传入已持久化会话的代次时，将响应 Set-Cookie 中的轮换凭据写回 account_sessions */
+  persistSessionGeneration?: number;
 }
 
 /**
@@ -71,8 +73,11 @@ export const requestInnerTube = async <T = Record<string, unknown>>(
     "X-YouTube-Client-Version": String(profile.clientContext.clientVersion ?? ""),
   };
 
+  let sessionGenerationForWriteback: number | undefined;
   if (clientId === "WEB_REMIX") {
-    const cookies = resolved.cookies ?? getYTMusicSessionSnapshot().cookies;
+    const snapshot = resolved.cookies ? undefined : getYTMusicSessionSnapshot();
+    const cookies = resolved.cookies ?? snapshot!.cookies;
+    sessionGenerationForWriteback = resolved.persistSessionGeneration ?? snapshot?.generation;
     const cookieHeader = serializeCookies(cookies);
     if (cookieHeader) {
       headers.Cookie = cookieHeader;
@@ -99,6 +104,13 @@ export const requestInnerTube = async <T = Record<string, unknown>>(
 
   if (!response.ok) {
     throw new Error(`YTMusic InnerTube ${endpoint} (${clientId}) HTTP ${response.status}`);
+  }
+
+  if (clientId === "WEB_REMIX" && sessionGenerationForWriteback !== undefined) {
+    const setCookies = response.headers.getSetCookie?.() ?? [];
+    if (setCookies.length > 0) {
+      mergeYTMusicResponseCookies(setCookies, sessionGenerationForWriteback);
+    }
   }
 
   return (await response.json()) as T;

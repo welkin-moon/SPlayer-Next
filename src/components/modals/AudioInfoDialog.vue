@@ -8,8 +8,10 @@ import {
   formatBitRate,
   formatChannels,
   formatSampleRate,
+  getLoadedAudioQuality,
   getQualityLevel,
   getTrackFileSize,
+  hasKnownQualityInfo,
 } from "@/utils/quality";
 import { formatFileSize } from "@/utils/format";
 
@@ -61,7 +63,9 @@ const hasLoadedSource = computed(
     (status.state === "playing" || status.state === "paused"),
 );
 const quality = computed(() =>
-  hasLoadedSource.value ? (media.track?.quality ?? media.detail?.quality) : undefined,
+  hasLoadedSource.value
+    ? getLoadedAudioQuality(media.track?.quality, media.detail?.quality)
+    : undefined,
 );
 
 /** 当前音源所属平台 */
@@ -93,7 +97,7 @@ const codecText = computed(() => quality.value?.codec?.toUpperCase() || "--");
 
 /** 音质档位文案 */
 const qualityTierText = computed(() =>
-  quality.value && media.track?.source !== "ytmusic"
+  hasKnownQualityInfo(quality.value) && media.track?.source !== "ytmusic"
     ? t(`settings.songLevel.${getQualityLevel(quality.value)}`)
     : "--",
 );

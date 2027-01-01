@@ -6,6 +6,7 @@ import { useStatusStore } from "@/stores/status";
 import { useSettingsStore } from "@/stores/settings";
 import {
   getHighestKnownQualityLabel,
+  getLoadedAudioQuality,
   getPlaybackQualityLabel,
   isLosslessQuality,
 } from "@/utils/quality";
@@ -122,7 +123,7 @@ const sourceLabel = computed(() => {
 
 /** 音质等级标签 */
 const quality = computed(() =>
-  status.currentSource ? (media.track?.quality ?? media.detail?.quality) : undefined,
+  status.currentSource ? getLoadedAudioQuality(media.track?.quality, media.detail?.quality) : undefined,
 );
 const qualityLabel = computed(() =>
   getPlaybackQualityLabel(displayTrack.value?.source, quality.value, status.resolvedQualityLevel),

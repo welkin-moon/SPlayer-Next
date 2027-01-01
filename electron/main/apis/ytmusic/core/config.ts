@@ -29,7 +29,7 @@ export const YTM_CLIENTS: Record<YTMClientId, InnerTubeClientProfile> = {
     referer: "https://music.youtube.com/",
     clientContext: {
       clientName: "WEB_REMIX",
-      clientVersion: "1.20250402.01.00",
+      clientVersion: "1.20261201.01.00",
       hl: "en",
       gl: "US",
     },

@@ -6,7 +6,12 @@ import { useStatusStore } from "@/stores/status";
 import { useDownloadStore } from "@/stores/download";
 import { useDownload } from "@/composables/useDownload";
 import { dialog } from "@/composables/useDialog";
-import { isLosslessQuality, getQualityLabel } from "@/utils/quality";
+import {
+  isLosslessQuality,
+  isLosslessQualityLevel,
+  getQualityLabel,
+  QUALITY_LABELS,
+} from "@/utils/quality";
 import { formatTime } from "@/utils/time";
 import { formatFileSize } from "@/utils/format";
 import * as player from "@/core/player";
@@ -216,13 +221,23 @@ defineExpose({ playAll });
                 :class="isPlaying(item) ? 'text-primary/70' : 'text-on-surface-variant'"
               >
                 <STag
-                  v-if="item.track.quality"
-                  :type="isLosslessQuality(item.track.quality) ? 'warning' : 'default'"
+                  v-if="item.resolvedQualityLevel || item.track.quality"
+                  :type="
+                    (item.resolvedQualityLevel
+                      ? isLosslessQualityLevel(item.resolvedQualityLevel)
+                      : isLosslessQuality(item.track.quality))
+                      ? 'warning'
+                      : 'default'
+                  "
                   variant="outline"
                   size="tiny"
                   class="shrink-0"
                 >
-                  {{ getQualityLabel(item.track.quality) }}
+                  {{
+                    item.resolvedQualityLevel
+                      ? QUALITY_LABELS[item.resolvedQualityLevel]
+                      : getQualityLabel(item.track.quality)
+                  }}
                 </STag>
                 <span class="truncate">{{ artistText(item) }}</span>
               </div>

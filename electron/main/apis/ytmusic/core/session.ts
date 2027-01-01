@@ -155,6 +155,29 @@ export const sanitizeYTMusicCookieInput = (
   return { ok: true, cookies: sanitized };
 };
 
+/** 需要随响应 Set-Cookie 同步写回的 Google / YouTube 认证与轮换 Cookie */
+const PERSISTED_ROTATION_COOKIES = new Set([
+  "SID",
+  "HSID",
+  "SSID",
+  "APISID",
+  "SAPISID",
+  "SIDCC",
+  "LOGIN_INFO",
+  "PREF",
+  "YSC",
+  "VISITOR_INFO1_LIVE",
+  "VISITOR_PRIVACY_METADATA",
+  "__Secure-1PSID",
+  "__Secure-3PSID",
+  "__Secure-1PAPISID",
+  "__Secure-3PAPISID",
+  "__Secure-1PSIDTS",
+  "__Secure-3PSIDTS",
+  "__Secure-1PSIDCC",
+  "__Secure-3PSIDCC",
+]);
+
 /**
  * 原子替换已保存的 YouTube Music Cookie 并推进会话代次（绝不合并残留旧 Cookie）
  * @param cookies - 已通过验证的完整 Cookie 字典
@@ -162,6 +185,58 @@ export const sanitizeYTMusicCookieInput = (
 export const replaceYTMusicCookies = (cookies: Record<string, string>): void => {
   saveSessionCookies("ytmusic", { ...cookies });
   bumpGeneration();
+};
+
+/**
+ * 将 InnerTube 响应下发的 Set-Cookie（尤其是 __Secure-1PSIDTS / __Secure-3PSIDTS 等短期轮换凭据）
+ * 合并写回 account_sessions，防止静态粘贴的 Cookie 随 Google 会话轮换而掉登。
+ * 仅在会话代次未变更且当前已登录时生效，不递增代次以免抖动缓存。
+ * @param setCookies - 响应头 Set-Cookie 字符串列表
+ * @param expectedGeneration - 发起请求时绑定的会话代次
+ * @returns 是否有字段发生变化并落盘
+ */
+export const mergeYTMusicResponseCookies = (
+  setCookies: readonly string[],
+  expectedGeneration: number,
+): boolean => {
+  if (setCookies.length === 0 || !isYTMusicSessionCurrent(expectedGeneration)) return false;
+  const current = getSessionCookies("ytmusic");
+  if (!current.SAPISID && !current["__Secure-3PAPISID"]) return false;
+
+  const updates: Record<string, string> = {};
+  for (const raw of setCookies) {
+    const segments = raw.split(";");
+    const pair = segments[0]?.trim();
+    if (!pair) continue;
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    const value = pair.slice(eq + 1).trim();
+    if (!PERSISTED_ROTATION_COOKIES.has(name)) continue;
+    if (!value || value.toLowerCase() === "deleted") continue;
+    const isExpired = segments.slice(1).some((attr) => {
+      const trimmed = attr.trim().toLowerCase();
+      if (trimmed.startsWith("max-age=")) {
+        const sec = Number(trimmed.slice("max-age=".length));
+        return Number.isFinite(sec) && sec <= 0;
+      }
+      return false;
+    });
+    if (isExpired) continue;
+    putCookie(updates, name, value);
+  }
+
+  let changed = false;
+  const next = { ...current };
+  for (const [name, value] of Object.entries(updates)) {
+    if (next[name] !== value) {
+      next[name] = value;
+      changed = true;
+    }
+  }
+  if (!changed || !isYTMusicSessionCurrent(expectedGeneration)) return false;
+  saveSessionCookies("ytmusic", next);
+  return true;
 };
 
 /**

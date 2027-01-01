@@ -1,4 +1,4 @@
-import type { AudioQuality, Track } from "@shared/types/player";
+import type { Track } from "@shared/types/player";
 import {
   searchAggregateSongs,
   type AggregateSearchDeps,
@@ -6,7 +6,7 @@ import {
   type SearchablePluginSource,
 } from "@/apis/search/aggregate";
 import { getTrackSourceKey, getTrackSourceLabel, getTrackUniqueKey } from "@/utils/trackIdentity";
-import { getQualityLevel } from "@/utils/quality";
+import { compareQualitySpecs } from "@/utils/quality";
 
 /** 候选音源匹配等级 */
 export type CandidateMatchLevel = "exact" | "high" | "medium" | "low";
@@ -71,19 +71,6 @@ const VERSION_TAG_PATTERNS: readonly { tag: VersionTag; patterns: readonly RegEx
   { tag: "sped_up", patterns: [/\b(sped\s*up|nightcore)\b/, /(加速版?|升调|倍速)/] },
   { tag: "slowed", patterns: [/\bslowed\b/, /(降速版?|降调|慢放)/] },
 ];
-
-/** 音质档位排序权重（兼容扩展高阶音质标识） */
-const QUALITY_TIER_RANK: Record<string, number> = {
-  jymaster: 9,
-  vivid: 8,
-  sky: 7,
-  jyeffect: 6,
-  "hi-res": 5,
-  lossless: 4,
-  hq: 3,
-  sq: 2,
-  lq: 1,
-};
 
 /**
  * 归一化文本用于相似度比较（NFKC、小写、去标点与多余空白）
@@ -329,21 +316,6 @@ export const scoreTrackCandidate = (target: Track, candidate: Track): number =>
   scoreTrackCandidateInternal(target, candidate, hasVersionMismatch(target, candidate));
 
 /**
- * 计算音质档位排序权重（优先显式档位与无损等级，避免缺省码率的高阶音源排在有损源之后）
- * @param quality - 音质信息
- * @returns 档位权重数值
- */
-const getQualityRank = (quality: AudioQuality | undefined): number => {
-  if (!quality) return 0;
-  const explicitLevel = (quality as AudioQuality & { level?: string }).level;
-  if (explicitLevel && Object.hasOwn(QUALITY_TIER_RANK, explicitLevel)) {
-    return QUALITY_TIER_RANK[explicitLevel];
-  }
-  if (!quality.codec || quality.codec === "unknown") return 0;
-  return QUALITY_TIER_RANK[getQualityLevel(quality)] ?? 0;
-};
-
-/**
  * 根据曲目生成默认跨平台搜索关键词
  * @param track - 目标曲目
  * @returns 搜索关键词
@@ -404,10 +376,8 @@ export const findTrackSources = async (
   candidates.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;
     if (a.isCurrent !== b.isCurrent) return a.isCurrent ? -1 : 1;
-    const tierDiff = getQualityRank(b.track.quality) - getQualityRank(a.track.quality);
-    if (tierDiff !== 0) return tierDiff;
-    const bitRateDiff = (b.track.quality?.bitRate ?? 0) - (a.track.quality?.bitRate ?? 0);
-    if (bitRateDiff !== 0) return bitRateDiff;
+    const qualityDiff = compareQualitySpecs(b.track.quality, a.track.quality);
+    if (qualityDiff !== 0) return qualityDiff;
     return a.sourceLabel.localeCompare(b.sourceLabel);
   });
 

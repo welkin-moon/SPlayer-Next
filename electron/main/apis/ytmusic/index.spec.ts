@@ -5,6 +5,14 @@ const mocks = vi.hoisted(() => ({
   cookies: {} as Record<string, string>,
 }));
 
+vi.mock("@main/utils/logger", () => ({
+  coreLog: {
+    info: vi.fn(),
+    warn: vi.fn(),
+    error: vi.fn(),
+    debug: vi.fn(),
+  },
+}));
 vi.mock("@main/database/sessions", () => ({
   getSessionCookies: () => mocks.cookies,
   saveSessionCookies: (_platform: string, next: Record<string, string>) => {
@@ -33,6 +41,7 @@ import {
   replaceYTMusicCookies,
   sanitizeYTMusicCookieInput,
 } from "./index";
+import { getYTMusicSessionSnapshot, mergeYTMusicResponseCookies } from "./core/session";
 
 describe("ytmusic cache session generation, coalescing & cookie sanitization", () => {
   beforeEach(() => {
@@ -132,5 +141,38 @@ describe("ytmusic cache session generation, coalescing & cookie sanitization", (
       ok: false,
       error: "invalid_cookie",
     });
+  });
+
+  it("persists rotated Set-Cookie values for active session and ignores expired or stale generations", () => {
+    replaceYTMusicCookies({
+      SAPISID: "sap_1",
+      SID: "sid_1",
+      "__Secure-1PSIDTS": "ts_old",
+    });
+    const snap = getYTMusicSessionSnapshot();
+
+    const updated = mergeYTMusicResponseCookies(
+      [
+        "__Secure-1PSIDTS=ts_new; Path=/; Secure; HttpOnly",
+        "__Secure-3PSIDTS=ts3_new; Path=/; Secure",
+        "SID=deleted; Max-Age=0; Path=/",
+        "UNRELATED=ignored; Path=/",
+      ],
+      snap.generation,
+    );
+    expect(updated).toBe(true);
+    expect(mocks.cookies).toEqual({
+      SAPISID: "sap_1",
+      SID: "sid_1",
+      "__Secure-1PSIDTS": "ts_new",
+      "__Secure-3PSIDTS": "ts3_new",
+    });
+
+    // 登出后旧代次响应不得回写复活已清除的会话
+    clearYTMusicCookies();
+    expect(
+      mergeYTMusicResponseCookies(["__Secure-1PSIDTS=ts_stale; Path=/"], snap.generation),
+    ).toBe(false);
+    expect(mocks.cookies).toEqual({});
   });
 });
