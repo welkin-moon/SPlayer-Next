@@ -5,6 +5,7 @@ import { usePlaylistStore } from "@/stores/playlist";
 import { useLibraryStore } from "@/stores/library";
 import { useUserStore } from "@/stores/user";
 import { toast } from "@/composables/useToast";
+import type { QualityLevel } from "@/utils/quality";
 import { useDownload } from "@/composables/useDownload";
 import * as player from "@/core/player";
 
@@ -191,11 +192,13 @@ export const useMultiSelect = (items: Ref<Track[]>, options: MultiSelectOptions)
     requestDelete(selectedItems.value, "cloud");
   };
 
-  /** 批量下载（跳过本地曲目） */
-  const batchDownload = (): void => {
-    const tracks = selectedItems.value.filter((track) => track.source !== "local");
+  /** 批量下载（跳过本地曲目，支持本次指定音质） */
+  const batchDownload = (quality?: QualityLevel): void => {
+    const tracks = selectedItems.value.filter(
+      (track) => track.source !== "local" && track.source !== "plugin",
+    );
     if (tracks.length === 0) return;
-    void enqueueMany(tracks);
+    void enqueueMany(tracks, quality ? { quality } : {});
     exit();
   };
 

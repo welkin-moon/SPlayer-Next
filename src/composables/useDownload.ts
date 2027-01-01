@@ -1,7 +1,8 @@
-import type { Track } from "@shared/types/player";
+import type { Track, TrackSource } from "@shared/types/player";
 import type { DownloadRequest, DownloadTagOptions, DownloadTask } from "@shared/types/download";
 import {
   formatQualitySizeHint,
+  formatQualitySpecTag,
   getAvailableQualityLevels,
   getEffectiveQualityLevel,
   QUALITY_LABELS,
@@ -18,28 +19,80 @@ interface EnqueueOptions {
   taskId?: string;
 }
 
+/** 格式化下载菜单中单个音质档位的展示文案（无损按 bit-kHz-声道 展示） */
+const formatDownloadOptionLabel = (quality: QualityLevel, track?: Track | null): string =>
+  formatQualitySpecTag(track?.qualitySpecs?.[quality], quality) ?? QUALITY_LABELS[quality];
+
 /**
  * 构建下载音质菜单项（按曲目来源能力过滤，已知体积时附带文件大小提示）
  * @param defaultLabel - 「跟随默认」项文案
  * @param keyPrefix - key 前缀；右键菜单用 "download:" 做路由，空音质表示默认
  * @param track - 可选曲目，用于过滤支持档位并附带文件大小提示
+ * @param defaultQuality - 可选当前全局默认下载音质，用于展示「跟随默认」右侧提示
  * @returns 下载音质菜单项数组
  */
 export const buildDownloadQualityItems = (
   defaultLabel: string,
   keyPrefix = "",
   track?: Track | null,
-): { key: string; label: string; hint?: string }[] => [
-  { key: keyPrefix, label: defaultLabel },
-  ...getAvailableQualityLevels(track?.source, "desc").map((quality) => {
-    const hint = formatQualitySizeHint(track, quality);
-    return {
+  defaultQuality?: QualityLevel,
+): { key: string; label: string; hint?: string }[] => {
+  const effectiveDefault = defaultQuality
+    ? getEffectiveQualityLevel(defaultQuality, track?.source)
+    : undefined;
+  const defaultHint = effectiveDefault
+    ? formatDownloadOptionLabel(effectiveDefault, track)
+    : undefined;
+  return [
+    { key: keyPrefix, label: defaultLabel, ...(defaultHint ? { hint: defaultHint } : {}) },
+    ...getAvailableQualityLevels(track?.source, "desc").map((quality) => {
+      const hint = formatQualitySizeHint(track, quality);
+      return {
+        key: `${keyPrefix}${quality}`,
+        label: formatDownloadOptionLabel(quality, track),
+        ...(hint ? { hint } : {}),
+      };
+    }),
+  ];
+};
+
+/**
+ * 构建批量下载音质菜单项；选中曲目均为同一平台时自动按该平台能力收敛档位
+ * @param defaultLabel - 「跟随默认」项文案
+ * @param tracks - 待下载曲目列表
+ * @param fallbackSource - 列表整体来源（兜底）
+ * @param keyPrefix - key 前缀
+ * @param defaultQuality - 当前全局默认下载音质
+ * @returns 批量下载音质菜单项数组
+ */
+export const buildBatchDownloadQualityItems = (
+  defaultLabel: string,
+  tracks: readonly Track[],
+  fallbackSource?: TrackSource,
+  keyPrefix = "",
+  defaultQuality?: QualityLevel,
+): { key: string; label: string; hint?: string }[] => {
+  const sources = new Set(
+    tracks
+      .filter((track) => track.source !== "local" && track.source !== "plugin")
+      .map((track) => track.source),
+  );
+  const resolvedSource: TrackSource | undefined =
+    sources.size === 1 ? [...sources][0] : fallbackSource;
+  const effectiveDefault = defaultQuality
+    ? getEffectiveQualityLevel(defaultQuality, resolvedSource)
+    : undefined;
+  const defaultHint = effectiveDefault
+    ? (formatQualitySpecTag(undefined, effectiveDefault) ?? QUALITY_LABELS[effectiveDefault])
+    : undefined;
+  return [
+    { key: keyPrefix, label: defaultLabel, ...(defaultHint ? { hint: defaultHint } : {}) },
+    ...getAvailableQualityLevels(resolvedSource, "desc").map((quality) => ({
       key: `${keyPrefix}${quality}`,
-      label: QUALITY_LABELS[quality],
-      ...(hint ? { hint } : {}),
-    };
-  }),
-];
+      label: formatQualitySpecTag(undefined, quality) ?? QUALITY_LABELS[quality],
+    })),
+  ];
+};
 
 export const useDownload = () => {
   const { t } = useI18n();
@@ -92,10 +145,10 @@ export const useDownload = () => {
     return true;
   };
 
-  /** 批量下载 */
-  const enqueueMany = async (tracks: Track[]): Promise<void> => {
+  /** 批量下载（支持覆盖本次批量下载音质） */
+  const enqueueMany = async (tracks: Track[], opts: EnqueueOptions = {}): Promise<void> => {
     const requests = tracks
-      .map((track) => prepareRequest(track, {}))
+      .map((track) => prepareRequest(track, opts))
       .filter((req): req is DownloadRequest => req !== null);
     const results = await window.api.download.startMany(requests).catch(() => []);
     const count = results.filter((result) => result?.ok).length;

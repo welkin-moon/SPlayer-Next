@@ -8,7 +8,7 @@ import { useSettingsStore } from "@/stores/settings";
 import { useDownloadStore } from "@/stores/download";
 import { useTrackMenu } from "@/composables/useTrackMenu";
 import { useMultiSelect } from "@/composables/useMultiSelect";
-import { useDownload } from "@/composables/useDownload";
+import { buildBatchDownloadQualityItems, useDownload } from "@/composables/useDownload";
 import { useFavorite } from "@/composables/useFavorite";
 import { usePlaylistPicker } from "@/composables/usePlaylistPicker";
 import { useFloatingPlayerBar } from "@/composables/useFloatingPlayerBar";
@@ -19,6 +19,7 @@ import {
   getHighestKnownQualityLevel,
   isLosslessQuality,
   isLosslessQualityLevel,
+  type QualityLevel,
 } from "@/utils/quality";
 import { getTrackSourceLabel, getTrackUniqueKey } from "@/utils/trackIdentity";
 import { navigateToAlbum, navigateToArtist } from "@/utils/navigate";
@@ -465,6 +466,28 @@ const cloudMatchTrack = shallowRef<Track | null>(null);
 /** 下载 */
 const { enqueue: enqueueDownload } = useDownload();
 
+const batchDownloadableCount = computed(
+  () =>
+    batch.selectedItems.value.filter(
+      (track) => track.source !== "local" && track.source !== "plugin",
+    ).length,
+);
+
+const batchDownloadQualityItems = computed(() =>
+  buildBatchDownloadQualityItems(
+    t("download.qualityDefault"),
+    batch.selectedItems.value,
+    props.source === "mixed" ? undefined : props.source,
+    "",
+    settings.system.download.quality,
+  ),
+);
+
+const onBatchDownloadSelect = (key: string): void => {
+  if (batchDownloadableCount.value === 0) return;
+  batch.batchDownload(key ? (key as QualityLevel) : undefined);
+};
+
 /** 右键菜单 */
 const contextTrack = shallowRef<Track | undefined>();
 const {
@@ -639,16 +662,26 @@ defineExpose({
                 <template #icon><IconLucideListEnd class="size-3.5" /></template>
                 <span>{{ t("songList.batch.addToQueue") }}</span>
               </SButton>
-              <SButton
+              <SDropdownMenu
                 v-if="source !== 'local' && source !== 'plugin' && settings.system.download.enabled"
-                variant="ghost"
-                size="small"
-                :disabled="batch.selectedCount.value === 0"
-                @click="batch.batchDownload"
+                :items="batchDownloadQualityItems"
+                align="start"
+                @select="onBatchDownloadSelect"
               >
-                <template #icon><IconLucideDownload class="size-3.5" /></template>
-                <span>{{ t("songList.batch.download") }}</span>
-              </SButton>
+                <template #trigger>
+                  <SButton
+                    variant="ghost"
+                    size="small"
+                    :disabled="batchDownloadableCount === 0"
+                  >
+                    <template #icon><IconLucideDownload class="size-3.5" /></template>
+                    <span>{{ t("songList.batch.download") }}</span>
+                    <template #extra>
+                      <IconLucideChevronDown class="size-3 opacity-60" />
+                    </template>
+                  </SButton>
+                </template>
+              </SDropdownMenu>
               <SButton
                 v-if="source === 'local' || source === 'netease'"
                 variant="ghost"

@@ -53,7 +53,12 @@ const playQualityItems = computed(
 );
 
 const downloadQualityItems = computed(() =>
-  buildDownloadQualityItems(t("download.qualityDefault"), "", displayTrack.value),
+  buildDownloadQualityItems(
+    t("download.qualityDefault"),
+    "",
+    displayTrack.value,
+    settings.system.download.quality,
+  ),
 );
 
 const compactItems = computed(() => [

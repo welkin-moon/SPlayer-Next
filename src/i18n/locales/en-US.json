@@ -1110,12 +1110,12 @@
       "lq": "Standard (LQ)",
       "sq": "Higher (SQ)",
       "hq": "Extreme (HQ)",
-      "lossless": "Lossless",
-      "hi-res": "Hi-Res",
-      "jyeffect": "HD Surround (Spatial)",
-      "sky": "Immersive Surround (Sky)",
+      "lossless": "Lossless (16-44.1-2.0)",
+      "hi-res": "Hi-Res (24-96-2.0)",
+      "jyeffect": "HD Surround (16-48-2.0)",
+      "sky": "Immersive Surround (16-48-5.1)",
       "vivid": "Vivid",
-      "jymaster": "Master"
+      "jymaster": "Master (24-192-2.0)"
     },
     "allowTrialPlay": {
       "label": "Allow Trial Playback",
@@ -2716,6 +2716,7 @@
     "tracksAdded": "Added successfully, {count} songs",
     "alreadyInPlaylist": "Already in the playlist",
     "edit": "Edit {type}",
+    "downloadAll": "Download All",
     "subscribe": "Subscribe",
     "unsubscribe": "Unsubscribe",
     "privacy": {
