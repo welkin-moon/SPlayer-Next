@@ -1,6 +1,6 @@
 import type { AudioPlayer, VocalAnalysisReader } from "@splayer/audio-engine";
 import type { PlayerState } from "@shared/types/player";
-import type { VocalBalanceState } from "@shared/types/vocalBalance";
+import type { VocalBalanceSourceMode, VocalBalanceState } from "@shared/types/vocalBalance";
 import { getEngine } from "@main/services/engine";
 import { playerLog } from "@main/utils/logger";
 import { vocalModelDir } from "@main/utils/paths";
@@ -8,6 +8,16 @@ import { createVocalSeparator, type VocalSeparator } from "./model";
 import { joinVocals, readStart, SAMPLE_RATE, SEGMENT_FRAMES, vocalWindows } from "./windows";
 
 type Status = VocalBalanceState["status"];
+
+/** 伴奏对齐模式下的单分片帧数（精确 2.0 秒 @ 44.1 kHz，启动与跳转响应更快） */
+const INSTRUMENTAL_SEGMENT_FRAMES = SAMPLE_RATE * 2;
+
+/** 当前生效的伴奏轨对齐参数 */
+export interface InstrumentalBinding {
+  source: string;
+  offsetFrames: number;
+  gain: number;
+}
 
 /** 预载槽位已接收的帧范围及接续时需要的交叉淡化尾部 */
 export interface VocalIntro {
@@ -17,9 +27,15 @@ export interface VocalIntro {
 }
 
 interface Run {
+  mode: VocalBalanceSourceMode;
   generation: number;
   reader: VocalAnalysisReader;
-  windows: ReturnType<typeof vocalWindows>;
+  windows?: ReturnType<typeof vocalWindows>;
+  instReader?: VocalAnalysisReader;
+  instCursor?: number;
+  instBinding?: InstrumentalBinding;
+  endFrame: number;
+  segmentFrames: number;
   next: number;
   start: number;
   frame: number;
@@ -31,6 +47,8 @@ interface Run {
 }
 
 let target = 0;
+let sourceMode: VocalBalanceSourceMode = "ai";
+let instrumentalBinding: InstrumentalBinding | undefined;
 let run: Run | undefined;
 let separator: VocalSeparator | undefined;
 let inFlight: Promise<Float32Array> | undefined;
@@ -47,6 +65,19 @@ let failedGeneration: number | undefined;
  * @returns 原生播放器已接受的目标偏向
  */
 export const getVocalTarget = (): number => target;
+
+/** 读取当前生效的分离驱动方式 */
+export const getVocalSourceMode = (): VocalBalanceSourceMode => sourceMode;
+
+/** 设置或清除当前曲目的伴奏对齐参数 */
+export const setVocalInstrumental = (binding: InstrumentalBinding | undefined): void => {
+  instrumentalBinding = binding;
+};
+
+/** 切换分离驱动方式（对应伴奏或 AI 推理） */
+export const setVocalSourceMode = (mode: VocalBalanceSourceMode): void => {
+  sourceMode = mode;
+};
 
 /**
  * 监听播放侧分离状态，仅在状态变化时通知主窗口
@@ -174,6 +205,7 @@ export const prepareVocalIntro = async (
  */
 const stopRun = (result: "idle" | "error", generation?: number): void => {
   run?.reader.cancel();
+  run?.instReader?.cancel();
   run = undefined;
   failedGeneration = generation;
   releaseModel();
@@ -203,14 +235,120 @@ export const setVocalTarget = (player: AudioPlayer, value: number, endMs?: numbe
 };
 
 /**
+ * 在对齐伴奏模式下读取主音源与对应伴奏轨，构造 (vocals = M - g * I, reference = M) 分片
+ * 使原生 VocalBalance 在 -100% 时输出纯官方伴奏 g * I，在 0% 时输出原声 M，在 +100% 时输出反相提取人声
+ */
+const prepareInstrumental = async (player: AudioPlayer, active: Run): Promise<void> => {
+  let phase = "读取";
+  try {
+    const binding = active.instBinding;
+    if (!binding || !active.instReader) {
+      active.done = true;
+      return;
+    }
+    const segStart = active.next;
+    const remaining = active.endFrame - segStart;
+    if (remaining <= 0) {
+      active.done = true;
+      active.reader.cancel();
+      active.instReader.cancel();
+      return;
+    }
+    const requestFrames = Math.min(active.segmentFrames, remaining);
+    const mainPcm = await active.reader.read(requestFrames);
+    if (run !== active) return;
+    const actualFrames = Math.floor(mainPcm.length / 2);
+    if (actualFrames <= 0) {
+      active.done = true;
+      active.reader.cancel();
+      active.instReader.cancel();
+      return;
+    }
+    active.next = segStart + actualFrames;
+
+    // 同步读取伴奏轨对应帧区间（处理负偏移前导补零及曲尾提前 EOF 补零）
+    const reqStart = segStart + binding.offsetFrames;
+    const reqEnd = reqStart + actualFrames;
+    const instPcm = new Float32Array(actualFrames * 2);
+    if (reqEnd > 0) {
+      const validStart = Math.max(0, reqStart);
+      const dstOffsetFrames = validStart - reqStart;
+      const neededFrames = reqEnd - validStart;
+      const cursor = active.instCursor ?? 0;
+      if (cursor < validStart) {
+        let toSkip = validStart - cursor;
+        while (toSkip > 0) {
+          const skipped = await active.instReader.read(Math.min(toSkip, SAMPLE_RATE));
+          if (run !== active) return;
+          const got = Math.floor(skipped.length / 2);
+          active.instCursor = (active.instCursor ?? 0) + got;
+          if (got <= 0) break;
+          toSkip -= got;
+        }
+      }
+      if ((active.instCursor ?? 0) === validStart && neededFrames > 0) {
+        const rawInst = await active.instReader.read(neededFrames);
+        if (run !== active) return;
+        const got = Math.floor(rawInst.length / 2);
+        active.instCursor = validStart + got;
+        if (got > 0) {
+          instPcm.set(rawInst.subarray(0, Math.min(got, neededFrames) * 2), dstOffsetFrames * 2);
+        }
+      }
+    }
+
+    if (active.next <= active.frame) return;
+
+    phase = "合成";
+    const vocals = new Float32Array(actualFrames * 2);
+    const gain = binding.gain;
+    for (let i = 0; i < vocals.length; i++) {
+      vocals[i] = mainPcm[i] - gain * instPcm[i];
+    }
+
+    phase = "投递";
+    if (
+      player.pushVocalSegment(
+        active.generation,
+        segStart,
+        vocals,
+        mainPcm.subarray(0, actualFrames * 2),
+        active.reader.fileOrigin,
+      )
+    ) {
+      if (active.publishedUntil !== segStart) active.start = segStart;
+      active.publishedUntil = active.next;
+    }
+
+    if (actualFrames < requestFrames || active.next >= active.endFrame) {
+      active.done = true;
+      active.reader.cancel();
+      active.instReader.cancel();
+    }
+  } catch {
+    if (run !== active) return;
+    playerLog.warn?.("伴奏轨同步分片失败", { phase, generation: active.generation });
+    stopRun("error", active.generation);
+  } finally {
+    active.pending = undefined;
+    if (run === active) {
+      updateVocalPlayback(player, undefined, cueEnd);
+    }
+  }
+};
+
+/**
  * 按实际播放进度分离并投递一个有效区
  * @param player - 当前播放器
  * @param active - 拥有当前预读任务的播放代次
  */
 const prepare = async (player: AudioPlayer, active: Run): Promise<void> => {
+  if (active.mode === "instrumental") {
+    return prepareInstrumental(player, active);
+  }
   let phase = "读取";
   try {
-    const result = await active.windows.next();
+    const result = await active.windows!.next();
     if (run !== active) return;
     if (result.done) {
       active.done = true;
@@ -257,7 +395,7 @@ const prepare = async (player: AudioPlayer, active: Run): Promise<void> => {
   } catch {
     if (run !== active) return;
     // 不记录包含签名地址或认证参数的原始异常
-    playerLog.warn("人声分离失败", { phase, generation: active.generation });
+    playerLog.warn?.("人声分离失败", { phase, generation: active.generation });
     stopRun("error", active.generation);
   } finally {
     active.pending = undefined;
@@ -293,31 +431,63 @@ export const updateVocalPlayback = (
     }
     generation = position.generation;
     if (failedGeneration === generation) return;
+    const activeMode: VocalBalanceSourceMode =
+      sourceMode === "instrumental" && instrumentalBinding ? "instrumental" : "ai";
     const frame = Math.round(position.position * SAMPLE_RATE);
-    const sameGeneration = run?.generation === generation;
+    const sameGeneration = run?.generation === generation && run?.mode === activeMode;
     const pausedBeforeStart = run && !run.pending && state === "paused" && frame < run.start;
-    if (!run || !sameGeneration || pausedBeforeStart || intro) {
-      if (sameGeneration || (intro && !inFlight)) run?.reader.cancel();
-      else {
+    if (!run || !sameGeneration || pausedBeforeStart || (intro && activeMode === "ai")) {
+      if (sameGeneration || (intro && !inFlight)) {
+        run?.reader.cancel();
+        run?.instReader?.cancel();
+      } else {
         if (run || failedGeneration != null) resetVocalPlayback();
         player.setVocalBalance(target);
       }
-      const start = Math.floor(Math.max(0, frame) / SEGMENT_FRAMES) * SEGMENT_FRAMES;
-      const next = Math.max(start, intro?.next ?? 0);
       const end = endMs == null ? Infinity : Math.ceil((endMs * SAMPLE_RATE) / 1000);
-      const reader = new (getEngine().VocalAnalysisReader)(position.source, readStart(next));
-      run = {
-        generation,
-        reader,
-        windows: vocalWindows((size) => reader.read(size), next, end),
-        start: intro?.start ?? start,
-        next,
-        tail: intro?.next === next ? intro.tail : undefined,
-        frame,
-        playing: state === "playing",
-        done: intro?.tail.length === 0,
-        publishedUntil: intro?.next ?? -1,
-      };
+      if (activeMode === "instrumental" && instrumentalBinding) {
+        const segFrames = INSTRUMENTAL_SEGMENT_FRAMES;
+        const start = Math.floor(Math.max(0, frame) / segFrames) * segFrames;
+        const binding: InstrumentalBinding = { ...instrumentalBinding };
+        const reader = new (getEngine().VocalAnalysisReader)(position.source, start);
+        const instStart = Math.max(0, start + binding.offsetFrames);
+        const instReader = new (getEngine().VocalAnalysisReader)(binding.source, instStart);
+        run = {
+          mode: "instrumental",
+          generation,
+          reader,
+          instReader,
+          instCursor: instStart,
+          instBinding: binding,
+          endFrame: end,
+          segmentFrames: segFrames,
+          start,
+          next: start,
+          frame,
+          playing: state === "playing",
+          done: false,
+          publishedUntil: -1,
+        };
+      } else {
+        const start = Math.floor(Math.max(0, frame) / SEGMENT_FRAMES) * SEGMENT_FRAMES;
+        const next = Math.max(start, intro?.next ?? 0);
+        const reader = new (getEngine().VocalAnalysisReader)(position.source, readStart(next));
+        run = {
+          mode: "ai",
+          generation,
+          reader,
+          windows: vocalWindows((size) => reader.read(size), next, end),
+          endFrame: end,
+          segmentFrames: SEGMENT_FRAMES,
+          start: intro?.start ?? start,
+          next,
+          tail: intro?.next === next ? intro.tail : undefined,
+          frame,
+          playing: state === "playing",
+          done: intro?.tail.length === 0,
+          publishedUntil: intro?.next ?? -1,
+        };
+      }
     } else {
       run.frame = frame;
       run.playing = state === "playing";
@@ -326,13 +496,13 @@ export const updateVocalPlayback = (
       frame >= run.start &&
       (frame < run.publishedUntil || (run.done && run.publishedUntil === run.next));
     const missed =
-      frame >= (run.publishedUntil < 0 ? run.start + SEGMENT_FRAMES : run.publishedUntil);
+      frame >= (run.publishedUntil < 0 ? run.start + run.segmentFrames : run.publishedUntil);
     announce(covered ? "ready" : missed ? "slow" : "preparing");
-    if (!run.pending && !run.done && run.next <= frame + SEGMENT_FRAMES * 2) {
+    if (!run.pending && !run.done && run.next <= frame + run.segmentFrames * 2) {
       run.pending = prepare(player, run);
     }
   } catch {
-    playerLog.warn("人声预读初始化失败", { generation });
+    playerLog.warn?.("人声预读初始化失败", { generation });
     stopRun("error", generation);
   }
 };

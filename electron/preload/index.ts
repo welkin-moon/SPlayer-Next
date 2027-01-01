@@ -41,7 +41,12 @@ import type {
   StreamingSyncState,
 } from "@shared/types/streaming";
 import type { RecognitionConfig, RecognitionEvent } from "@shared/types/recognition";
-import type { VocalBalanceState } from "@shared/types/vocalBalance";
+import type {
+  AttachInstrumentalParams,
+  VocalBalanceSourceMode,
+  VocalBalanceState,
+  VocalInstrumentalInfo,
+} from "@shared/types/vocalBalance";
 import type { PlayEventInput, FavoriteEventInput } from "@shared/types/stats";
 import type { TagEditRequest } from "@shared/types/tagEditor";
 import type { UpdateEvent } from "@shared/types/update";
@@ -102,6 +107,20 @@ const api = {
     remove: (): Promise<void> => ipcRenderer.invoke("vocalBalance:remove"),
     /** 取消本次模型下载 */
     cancelInstall: (): Promise<void> => ipcRenderer.invoke("vocalBalance:cancelInstall"),
+    /** 绑定并自动对齐当前播放曲目的对应伴奏轨 */
+    attachInstrumental: (params: AttachInstrumentalParams): Promise<VocalInstrumentalInfo> =>
+      ipcRenderer.invoke("vocalBalance:attachInstrumental", params),
+    /** 微调当前伴奏轨的时间偏移（毫秒） */
+    setInstrumentalOffset: (offsetMs: number): Promise<void> =>
+      ipcRenderer.invoke("vocalBalance:setInstrumentalOffset", offsetMs),
+    /** 移除当前曲目的伴奏轨绑定 */
+    clearInstrumental: (): Promise<void> => ipcRenderer.invoke("vocalBalance:clearInstrumental"),
+    /** 切换人声平衡驱动方式（对应伴奏或 AI 实时分离） */
+    setSourceMode: (mode: VocalBalanceSourceMode): Promise<void> =>
+      ipcRenderer.invoke("vocalBalance:setSourceMode", mode),
+    /** 选择本地伴奏音频文件 */
+    pickInstrumentalFile: (): Promise<string | null> =>
+      ipcRenderer.invoke("vocalBalance:pickInstrumentalFile"),
     /**
      * 订阅安装进度与可听分轨状态
      * @param callback - 主窗口的状态回调

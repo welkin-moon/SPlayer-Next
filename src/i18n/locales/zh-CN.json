@@ -153,25 +153,57 @@
     "backing": "伴奏",
     "original": "原声",
     "vocals": "人声",
+    "singAlong": "随心唱",
     "reset": "恢复原声",
     "towardBacking": "偏向伴奏 {amount}%",
     "towardVocals": "偏向人声 {amount}%",
-    "openSettings": "前往设置",
+    "openSettings": "AI 分离设置",
     "loadFailed": "状态读取失败",
     "writeFailed": "调节失败",
     "waiting": "等待播放",
+    "mode": {
+      "instrumental": "对应伴奏",
+      "ai": "AI 分离"
+    },
+    "instrumental": {
+      "title": "对应版本伴奏",
+      "searching": "正在查找对应伴奏并自动对轨…",
+      "aligning": "正在自动采样级对轨…",
+      "ready": "已自动对轨",
+      "readyMeta": "偏移 {offset} ms · 匹配度 {confidence}%",
+      "mismatch": "伴奏版本与当前曲目波形不匹配",
+      "notFound": "未找到匹配的对应版本伴奏",
+      "noTrack": "请先播放一首歌曲",
+      "alreadyInstrumental": "当前曲目本身已是伴奏版本",
+      "autoMatch": "自动匹配",
+      "rematch": "重新匹配",
+      "pickLocal": "本地伴奏",
+      "clear": "移除",
+      "candidates": "候选伴奏 ({count})",
+      "useCandidate": "对轨使用",
+      "rejected": "版本不匹配",
+      "offsetLabel": "对轨微调",
+      "resetOffset": "还原自动对齐",
+      "origin": {
+        "cache": "已记忆",
+        "same_album": "同专辑",
+        "local": "本地库",
+        "queue": "当前队列",
+        "search": "在线搜索"
+      }
+    },
     "component": {
-      "missing": "组件未下载",
-      "downloading": "组件下载中",
-      "error": "组件安装失败",
-      "unsupported": "当前系统暂不支持"
+      "missing": "AI 组件未下载",
+      "downloading": "AI 组件下载中",
+      "error": "AI 组件安装失败",
+      "unsupported": "当前系统暂不支持 AI 分离"
     },
     "status": {
       "idle": "原声",
-      "preparing": "正在分离",
+      "preparing": "正在准备声部",
       "ready": "调节已生效",
-      "slow": "分离较慢，暂用原声",
-      "error": "分离失败"
+      "slow": "处理较慢，暂用原声",
+      "error": "声部处理失败"
     }
   },
   "equalizer": {
